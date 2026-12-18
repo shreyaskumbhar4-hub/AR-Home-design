@@ -122,6 +122,30 @@ data class WallSurfaceConfig(
     val eraserStrokes: List<EraserStroke> = emptyList()
 )
 
+data class PresetPlacementSpec(
+    val catalogId: String,
+    val normX: Float,
+    val normY: Float,
+    val rotationDeg: Float = 0f,
+    val scale: Float = 1f
+)
+
+data class RoomStylePreset(
+    val id: String,
+    val name: String,
+    val subtitle: String,
+    val wallColorArgb: Long,
+    val wallPatternId: String? = null,
+    val wallOpacity: Float = 0.72f,
+    val furniture: List<PresetPlacementSpec>
+)
+
+data class BudgetEstimate(
+    val minUsd: Int,
+    val maxUsd: Int,
+    val itemCount: Int
+)
+
 data class RoomDesign(
     val id: String,
     val name: String,
@@ -129,6 +153,7 @@ data class RoomDesign(
     val activeWallId: String = walls.firstOrNull()?.id ?: "wall_1",
     val furniture: List<PlacedFurniture> = emptyList(),
     val roomPhotoPath: String? = null,
+    val floorPitchDeg: Float = 0f,
     val updatedAtMillis: Long = System.currentTimeMillis()
 ) {
     val activeWall: WallSurfaceConfig
@@ -177,9 +202,14 @@ data class DecoratorUiState(
     val statusBanner: String? = null,
     val catalogItems: List<FurnitureCatalogItem> = emptyList(),
     val builtInPatterns: List<WallPatternSpec> = emptyList(),
+    val stylePresets: List<RoomStylePreset> = emptyList(),
     val isOffline: Boolean = false,
     val isUpperPanelHidden: Boolean = false,
     val isBottomPanelHidden: Boolean = false,
+    val showAdvanced3DControls: Boolean = false,
+    val beforeAfterSplit: Float? = null,
+    val snapWallEdges: Boolean = true,
+    val photoBlendRealistic: Boolean = true,
     val showCloudNoticeDialog: Boolean = false,
     val showPrivacyPolicyDialog: Boolean = false,
     val showRoomsSheet: Boolean = false

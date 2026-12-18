@@ -43,17 +43,23 @@ import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.Straighten
 import androidx.compose.material.icons.outlined.WifiOff
+import androidx.compose.material.icons.rounded.AttachMoney
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.AutoFixNormal
 import androidx.compose.material.icons.rounded.Chair
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Compare
 import androidx.compose.material.icons.rounded.CropFree
+import androidx.compose.material.icons.rounded.GridOn
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.MeetingRoom
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.ViewInAr
+import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
@@ -68,7 +74,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -82,12 +91,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.arhomedecorator.R
+import com.example.arhomedecorator.data.BuiltInCatalog
 import com.example.arhomedecorator.model.ArTrackingStatus
 import com.example.arhomedecorator.model.DecoratorUiState
 import com.example.arhomedecorator.model.FurnitureCatalogItem
 import com.example.arhomedecorator.model.FurnitureCategory
 import com.example.arhomedecorator.model.NormalizedPoint
 import com.example.arhomedecorator.model.PlacedFurniture
+import com.example.arhomedecorator.model.RoomStylePreset
 import com.example.arhomedecorator.model.RoomToolMode
 import com.example.arhomedecorator.model.WallPatternSpec
 import com.example.arhomedecorator.render.RoomInteractiveOverlay
@@ -153,6 +164,13 @@ fun DecoratorWorkspace(
     onResetAllChanges: () -> Unit = {},
     onToggleUpperPanel: () -> Unit = {},
     onToggleBottomPanel: () -> Unit = {},
+    onApplyStylePreset: (String) -> Unit = {},
+    onToggleBeforeAfter: () -> Unit = {},
+    onBeforeAfterSplitChanged: (Float) -> Unit = {},
+    onToggleAdvanced3DControls: () -> Unit = {},
+    onToggleWallSnap: () -> Unit = {},
+    onTogglePhotoBlend: () -> Unit = {},
+    onFloorPitchChanged: (Float) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val showWorkspace = state.useStudioPreview || (state.isArSupported && state.hasCameraPermission)
@@ -172,10 +190,14 @@ fun DecoratorWorkspace(
                 showScaleCheck = state.showScaleCheck,
                 ambientLightIntensity = state.ambientLightIntensity,
                 isStudioPreview = state.useStudioPreview,
+                beforeAfterSplit = state.beforeAfterSplit,
+                snapWallEdges = state.snapWallEdges,
+                photoBlendRealistic = state.photoBlendRealistic,
                 onAddManualCorner = onAddManualCorner,
                 onBeginEraser = onBeginEraser,
                 onMoveEraser = onMoveEraser,
                 onEndEraser = onEndEraser,
+                onBeforeAfterSplitChange = onBeforeAfterSplitChanged,
                 onSelectWall = onSelectWall,
                 onSelectFurniture = onSelectFurniture,
                 onBeginFurnitureTransform = onBeginFurnitureTransform,
@@ -238,6 +260,8 @@ fun DecoratorWorkspace(
                                 onOpenStudioPreview = onOpenStudioPreview,
                                 onExitStudioPreview = onExitStudioPreview,
                                 onResetAllChanges = onResetAllChanges,
+                                onToggleBeforeAfter = onToggleBeforeAfter,
+                                onOpenFurnitureTool = { onSelectTool(RoomToolMode.FURNITURE) },
                                 onDismissBanner = onDismissStatusBanner
                             )
                         }
@@ -281,20 +305,25 @@ fun DecoratorWorkspace(
                                 onUndoLastManualCorner = onUndoLastManualCorner,
                                 onFinishManualWall = onFinishManualWall,
                                 onClearManualCorners = onClearManualCorners,
+                                onToggleWallSnap = onToggleWallSnap,
                                 onSelectWall = onSelectWall,
                                 onAddWall = onAddWall,
                                 onDeleteWall = onDeleteWall,
                                 onSelectCategory = onSelectCategory,
                                 onPlaceFurniture = onPlaceFurniture,
+                                onApplyStylePreset = onApplyStylePreset,
                                 onBeginFurnitureTransform = onBeginFurnitureTransform,
                                 onSetFurnitureRotation = onSetFurnitureRotation,
                                 onSetFurnitureScale = onSetFurnitureScale,
                                 onSetFurnitureElevation = onSetFurnitureElevation,
                                 onSetFurnitureTilt = onSetFurnitureTilt,
+                                onToggleAdvanced3DControls = onToggleAdvanced3DControls,
                                 onEndFurnitureTransform = onEndFurnitureTransform,
                                 onRemoveSelectedFurniture = onRemoveSelectedFurniture,
                                 onDeselectFurniture = { onSelectFurniture(null) },
                                 onLightIntensityChanged = onLightIntensityChanged,
+                                onFloorPitchChanged = onFloorPitchChanged,
+                                onTogglePhotoBlend = onTogglePhotoBlend,
                                 onHideBottomPanel = onToggleBottomPanel,
                                 modifier = Modifier.weight(1f, fill = false)
                             )
@@ -506,8 +535,17 @@ private fun GuidanceStrip(
     onOpenStudioPreview: () -> Unit,
     onExitStudioPreview: () -> Unit,
     onResetAllChanges: () -> Unit,
+    onToggleBeforeAfter: () -> Unit,
+    onOpenFurnitureTool: () -> Unit,
     onDismissBanner: () -> Unit
 ) {
+    val budget = remember(state.activeRoom.furniture, state.catalogItems) {
+        BuiltInCatalog.calculateRoomBudget(state.activeRoom.furniture, state.catalogItems)
+    }
+    val overlappingIds = remember(state.activeRoom.furniture) {
+        BuiltInCatalog.detectFurnitureOverlaps(state.activeRoom.furniture)
+    }
+
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (state.isOffline) {
             StatusPill(
@@ -552,6 +590,26 @@ private fun GuidanceStrip(
                     modifier = Modifier.testTag("clear_room_photo_button")
                 )
             }
+            if (state.useStudioPreview) {
+                QuickModePill(
+                    label = if (state.beforeAfterSplit != null) "Split On" else "Before/After",
+                    contentDesc = "Compare before and after room design",
+                    icon = Icons.Rounded.Compare,
+                    highlighted = state.beforeAfterSplit != null,
+                    onClick = onToggleBeforeAfter,
+                    modifier = Modifier.testTag("before_after_toggle")
+                )
+            }
+            if (budget.itemCount > 0) {
+                QuickModePill(
+                    label = "$${budget.minUsd}–$${budget.maxUsd}",
+                    contentDesc = "Estimated room total for ${budget.itemCount} items",
+                    icon = Icons.Rounded.AttachMoney,
+                    highlighted = false,
+                    onClick = onOpenFurnitureTool,
+                    modifier = Modifier.testTag("budget_hud_pill")
+                )
+            }
             if (!state.useStudioPreview) {
                 QuickModePill(
                     label = "Studio",
@@ -582,6 +640,7 @@ private fun GuidanceStrip(
         }
 
         val activeWall = state.activeRoom.activeWall
+        val overlapActive = overlappingIds.isNotEmpty()
         val modeMessage: Pair<String, Pair<String, () -> Unit>?>? = when {
             state.statusBanner != null -> state.statusBanner to ("Dismiss" to onDismissBanner)
             state.selectedTool == RoomToolMode.MANUAL_WALL && state.pendingManualCorners.size >= 3 -> (
@@ -591,6 +650,9 @@ private fun GuidanceStrip(
             state.selectedTool == RoomToolMode.MANUAL_WALL -> (
                 "Tap 3+ corners for ${activeWall.name} (${state.pendingManualCorners.size} pts)" to
                     if (activeWall.manualCorners.isNotEmpty()) ("Reset" to onClearManualCorners) else null
+                )
+            overlapActive -> (
+                "Clearance alert: ${overlappingIds.size} pieces overlap on floor — drag apart" to null
                 )
             state.useStudioPreview && !state.activeRoom.roomPhotoPath.isNullOrBlank() ->
                 stringResource(R.string.photo_mode_guidance) to ("Outline" to onMarkWallCornersClick)
@@ -610,6 +672,18 @@ private fun GuidanceStrip(
         modeMessage?.let { (text, action) ->
             StatusPill(
                 text = text,
+                icon = if (overlapActive && state.statusBanner == null && state.selectedTool != RoomToolMode.MANUAL_WALL) {
+                    {
+                        Icon(
+                            imageVector = Icons.Rounded.Warning,
+                            contentDescription = "Clearance warning",
+                            tint = Color(0xFFFF8A75),
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                } else {
+                    null
+                },
                 actionLabel = action?.first,
                 onAction = action?.second
             )
@@ -788,25 +862,33 @@ private fun ToolControlTray(
     onUndoLastManualCorner: () -> Unit,
     onFinishManualWall: () -> Unit,
     onClearManualCorners: () -> Unit,
+    onToggleWallSnap: () -> Unit,
     onSelectWall: (String) -> Unit,
     onAddWall: () -> Unit,
     onDeleteWall: (String) -> Unit,
     onSelectCategory: (FurnitureCategory) -> Unit,
     onPlaceFurniture: (FurnitureCatalogItem) -> Unit,
+    onApplyStylePreset: (String) -> Unit,
     onBeginFurnitureTransform: () -> Unit,
     onSetFurnitureRotation: (Float) -> Unit,
     onSetFurnitureScale: (Float) -> Unit,
     onSetFurnitureElevation: (Float) -> Unit,
     onSetFurnitureTilt: (Float) -> Unit,
+    onToggleAdvanced3DControls: () -> Unit,
     onEndFurnitureTransform: () -> Unit,
     onRemoveSelectedFurniture: () -> Unit,
     onDeselectFurniture: () -> Unit,
     onLightIntensityChanged: (Float) -> Unit,
+    onFloorPitchChanged: (Float) -> Unit,
+    onTogglePhotoBlend: () -> Unit,
     onHideBottomPanel: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val selectedFurniture = state.activeRoom.furniture.firstOrNull {
         it.instanceId == state.selectedFurnitureId
+    }
+    val overlappingIds = remember(state.activeRoom.furniture) {
+        BuiltInCatalog.detectFurnitureOverlaps(state.activeRoom.furniture)
     }
     val activeWall = state.activeRoom.activeWall
     val isWallTool = state.selectedTool in listOf(
@@ -815,6 +897,9 @@ private fun ToolControlTray(
         RoomToolMode.ERASER,
         RoomToolMode.MANUAL_WALL
     )
+    var showStylePresets by remember(state.selectedTool, selectedFurniture) {
+        mutableStateOf(false)
+    }
 
     Surface(
         shape = RoundedCornerShape(22.dp),
@@ -831,27 +916,75 @@ private fun ToolControlTray(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(modifier = Modifier.weight(1f)) {
-                    if (isWallTool) {
-                        WallSelectorStrip(
-                            walls = state.activeRoom.walls,
-                            activeWallId = activeWall.id,
-                            onSelectWall = onSelectWall,
-                            onAddWall = onAddWall
-                        )
-                    } else {
-                        Text(
-                            text = when {
-                                selectedFurniture != null -> "3D Move • ${selectedFurniture.name}"
-                                state.selectedTool == RoomToolMode.FURNITURE -> "3D Furniture Catalog"
-                                else -> "Lighting-Matched Shading"
-                            },
-                            color = Color(0xFFD5CFC5),
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Medium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(horizontal = 4.dp)
-                        )
+                    when {
+                        isWallTool -> {
+                            WallSelectorStrip(
+                                walls = state.activeRoom.walls,
+                                activeWallId = activeWall.id,
+                                onSelectWall = onSelectWall,
+                                onAddWall = onAddWall
+                            )
+                        }
+                        selectedFurniture == null && state.selectedTool == RoomToolMode.FURNITURE -> {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Surface(
+                                    onClick = { showStylePresets = false },
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = if (!showStylePresets) MaterialTheme.colorScheme.primary else Color(0x28FFFFFF),
+                                    modifier = Modifier.testTag("toggle_catalog_tab")
+                                ) {
+                                    Text(
+                                        text = "Catalog",
+                                        color = Color(0xFFFAF7F2),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = if (!showStylePresets) FontWeight.SemiBold else FontWeight.Normal,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                    )
+                                }
+                                Surface(
+                                    onClick = { showStylePresets = true },
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = if (showStylePresets) MaterialTheme.colorScheme.primary else Color(0x28FFFFFF),
+                                    modifier = Modifier.testTag("toggle_styles_tab")
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.AutoAwesome,
+                                            contentDescription = "Curated room styles",
+                                            tint = Color(0xFFE4835E),
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                        Text(
+                                            text = "Room Styles",
+                                            color = Color(0xFFFAF7F2),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = if (showStylePresets) FontWeight.SemiBold else FontWeight.Normal
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        else -> {
+                            Text(
+                                text = when {
+                                    selectedFurniture != null -> "Design • ${selectedFurniture.name}"
+                                    else -> "Lighting & Perspective"
+                                },
+                                color = Color(0xFFD5CFC5),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(horizontal = 4.dp)
+                            )
+                        }
                     }
                 }
                 IconButton(
@@ -871,75 +1004,97 @@ private fun ToolControlTray(
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
             ) {
-
-            if (selectedFurniture != null && state.selectedTool == RoomToolMode.FURNITURE) {
-                SelectedFurnitureInspector(
-                    item = selectedFurniture,
-                    onBeginTransform = onBeginFurnitureTransform,
-                    onRotationChanged = onSetFurnitureRotation,
-                    onScaleChanged = onSetFurnitureScale,
-                    onElevationChanged = onSetFurnitureElevation,
-                    onTiltChanged = onSetFurnitureTilt,
-                    onEndTransform = onEndFurnitureTransform,
-                    onRemove = onRemoveSelectedFurniture,
-                    onDone = onDeselectFurniture
-                )
-            } else {
-                when (state.selectedTool) {
-                    RoomToolMode.WALL_PAINT -> {
-                        ColorWheelPicker(
-                            selectedColorArgb = activeWall.colorArgb,
-                            wallOpacity = activeWall.opacity,
-                            onColorSelected = onWallColorSelected,
-                            onOpacityChanged = onWallOpacityChanged
-                        )
-                    }
-                    RoomToolMode.WALL_PATTERN -> {
-                        PatternPickerTray(
-                            patterns = state.builtInPatterns,
-                            selectedPatternId = activeWall.patternId,
-                            hasCustomImage = activeWall.customImagePath != null,
-                            onPatternSelected = onPatternSelected,
-                            onImportWallPhotoClick = onImportWallPhotoClick
-                        )
-                    }
-                    RoomToolMode.ERASER -> {
-                        EraserTray(
-                            wallName = activeWall.name,
-                            brushRadiusNorm = state.eraserBrushSizeNorm,
-                            strokeCount = activeWall.eraserStrokes.size,
-                            onBrushChanged = onEraserBrushChanged
-                        )
-                    }
-                    RoomToolMode.MANUAL_WALL -> {
-                        ManualWallTray(
-                            wallName = activeWall.name,
-                            pendingCount = state.pendingManualCorners.size,
-                            savedCornerCount = activeWall.manualCorners.size,
-                            canDeleteWall = state.activeRoom.walls.size > 1,
-                            onUndoPoint = onUndoLastManualCorner,
-                            onFinishPolygon = onFinishManualWall,
-                            onResetAuto = onClearManualCorners,
-                            onDeleteWall = { onDeleteWall(activeWall.id) }
-                        )
-                    }
-                    RoomToolMode.FURNITURE -> {
-                        FurnitureCatalogTray(
-                            items = state.catalogItems,
-                            selectedCategory = state.selectedCatalogCategory,
-                            onSelectCategory = onSelectCategory,
-                            onPlaceFurniture = onPlaceFurniture
-                        )
-                    }
-                    RoomToolMode.LIGHTING -> {
-                        LightingTray(
-                            isStudioPreview = state.useStudioPreview,
-                            intensity = state.ambientLightIntensity,
-                            onIntensityChanged = onLightIntensityChanged
-                        )
+                if (selectedFurniture != null && state.selectedTool == RoomToolMode.FURNITURE) {
+                    SelectedFurnitureInspector(
+                        item = selectedFurniture,
+                        isOverlapping = selectedFurniture.instanceId in overlappingIds,
+                        showAdvanced3D = state.showAdvanced3DControls,
+                        onToggleAdvanced3D = onToggleAdvanced3DControls,
+                        onBeginTransform = onBeginFurnitureTransform,
+                        onRotationChanged = onSetFurnitureRotation,
+                        onScaleChanged = onSetFurnitureScale,
+                        onElevationChanged = onSetFurnitureElevation,
+                        onTiltChanged = onSetFurnitureTilt,
+                        onEndTransform = onEndFurnitureTransform,
+                        onRemove = onRemoveSelectedFurniture,
+                        onDone = onDeselectFurniture
+                    )
+                } else {
+                    when (state.selectedTool) {
+                        RoomToolMode.WALL_PAINT -> {
+                            ColorWheelPicker(
+                                selectedColorArgb = activeWall.colorArgb,
+                                wallOpacity = activeWall.opacity,
+                                onColorSelected = onWallColorSelected,
+                                onOpacityChanged = onWallOpacityChanged
+                            )
+                        }
+                        RoomToolMode.WALL_PATTERN -> {
+                            PatternPickerTray(
+                                patterns = state.builtInPatterns,
+                                selectedPatternId = activeWall.patternId,
+                                hasCustomImage = activeWall.customImagePath != null,
+                                onPatternSelected = onPatternSelected,
+                                onImportWallPhotoClick = onImportWallPhotoClick
+                            )
+                        }
+                        RoomToolMode.ERASER -> {
+                            EraserTray(
+                                wallName = activeWall.name,
+                                brushRadiusNorm = state.eraserBrushSizeNorm,
+                                strokeCount = activeWall.eraserStrokes.size,
+                                onBrushChanged = onEraserBrushChanged
+                            )
+                        }
+                        RoomToolMode.MANUAL_WALL -> {
+                            ManualWallTray(
+                                wallName = activeWall.name,
+                                pendingCount = state.pendingManualCorners.size,
+                                savedCornerCount = activeWall.manualCorners.size,
+                                canDeleteWall = state.activeRoom.walls.size > 1,
+                                snapWallEdges = state.snapWallEdges,
+                                onToggleSnap = onToggleWallSnap,
+                                onUndoPoint = onUndoLastManualCorner,
+                                onFinishPolygon = onFinishManualWall,
+                                onResetAuto = onClearManualCorners,
+                                onDeleteWall = { onDeleteWall(activeWall.id) }
+                            )
+                        }
+                        RoomToolMode.FURNITURE -> {
+                            if (showStylePresets) {
+                                StylePresetsTray(
+                                    presets = state.stylePresets,
+                                    catalog = state.catalogItems,
+                                    onApplyPreset = { presetId ->
+                                        onApplyStylePreset(presetId)
+                                        showStylePresets = false
+                                    }
+                                )
+                            } else {
+                                FurnitureCatalogTray(
+                                    items = state.catalogItems,
+                                    selectedCategory = state.selectedCatalogCategory,
+                                    activeWallColorArgb = activeWall.colorArgb,
+                                    activeWallPatternId = activeWall.patternId,
+                                    onSelectCategory = onSelectCategory,
+                                    onPlaceFurniture = onPlaceFurniture
+                                )
+                            }
+                        }
+                        RoomToolMode.LIGHTING -> {
+                            LightingTray(
+                                isStudioPreview = state.useStudioPreview,
+                                hasRoomPhoto = !state.activeRoom.roomPhotoPath.isNullOrBlank(),
+                                intensity = state.ambientLightIntensity,
+                                floorPitchDeg = state.activeRoom.floorPitchDeg,
+                                photoBlendRealistic = state.photoBlendRealistic,
+                                onIntensityChanged = onLightIntensityChanged,
+                                onFloorPitchChanged = onFloorPitchChanged,
+                                onTogglePhotoBlend = onTogglePhotoBlend
+                            )
+                        }
                     }
                 }
-            }
             }
         }
     }
@@ -1157,6 +1312,8 @@ private fun ManualWallTray(
     pendingCount: Int,
     savedCornerCount: Int,
     canDeleteWall: Boolean,
+    snapWallEdges: Boolean,
+    onToggleSnap: () -> Unit,
     onUndoPoint: () -> Unit,
     onFinishPolygon: () -> Unit,
     onResetAuto: () -> Unit,
@@ -1169,15 +1326,15 @@ private fun ManualWallTray(
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "Outline $wallName (${pendingCount} pts)",
+                    text = "Outline $wallName ($pendingCount pts)",
                     color = Color(0xFFFAF7F2),
                     style = MaterialTheme.typography.titleMedium
                 )
                 Text(
                     text = when {
-                        pendingCount >= 3 -> "$pendingCount points placed — tap more corners or Apply Wall."
-                        savedCornerCount >= 3 -> "$savedCornerCount-point shape active. Tap 3+ points to redraw."
-                        else -> "Tap 3, 4, or more corners (for L-shapes, arches, or multiple walls)."
+                        pendingCount >= 3 -> "$pendingCount points placed — drag finger for loupe zoom or tap Apply."
+                        savedCornerCount >= 3 -> "$savedCornerCount-point shape active. Drag on canvas with loupe to redraw."
+                        else -> "Tap & drag corners with zoom loupe (supports 3+ points & multi-wall)."
                     },
                     color = Color(0xFFD5CFC5),
                     style = MaterialTheme.typography.labelSmall
@@ -1212,6 +1369,15 @@ private fun ManualWallTray(
             ) {
                 Text(if (pendingCount >= 3) "Apply Wall ($pendingCount)" else "Apply Wall")
             }
+            FilterChip(
+                selected = snapWallEdges,
+                onClick = onToggleSnap,
+                leadingIcon = {
+                    Icon(Icons.Rounded.GridOn, contentDescription = null, modifier = Modifier.size(15.dp))
+                },
+                label = { Text(if (snapWallEdges) "Snap 90°" else "Freeform") },
+                modifier = Modifier.testTag("toggle_wall_snap_button")
+            )
             OutlinedButton(
                 onClick = onUndoPoint,
                 enabled = pendingCount > 0,
@@ -1232,15 +1398,99 @@ private fun ManualWallTray(
 }
 
 @Composable
+private fun StylePresetsTray(
+    presets: List<RoomStylePreset>,
+    catalog: List<FurnitureCatalogItem>,
+    onApplyPreset: (String) -> Unit
+) {
+    val catalogById = remember(catalog) { catalog.associateBy { it.id } }
+
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(
+            text = "Curated One-Tap Room Looks",
+            color = Color(0xFFFAF7F2),
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold
+        )
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            items(presets, key = { it.id }) { preset ->
+                var minTotal = 0
+                var maxTotal = 0
+                preset.furniture.forEach { spec ->
+                    catalogById[spec.catalogId]?.let { item ->
+                        val range = BuiltInCatalog.parsePriceRangeUsd(item.priceRange)
+                        minTotal += range.first
+                        maxTotal += range.last
+                    }
+                }
+                Surface(
+                    onClick = { onApplyPreset(preset.id) },
+                    shape = RoundedCornerShape(14.dp),
+                    color = Color(0xFF282E30),
+                    modifier = Modifier
+                        .width(178.dp)
+                        .testTag("style_preset_${preset.id}")
+                ) {
+                    Column(
+                        modifier = Modifier.padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(16.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(preset.wallColorArgb.toInt()))
+                                    .border(1.dp, Color.White.copy(alpha = 0.7f), CircleShape)
+                            )
+                            Text(
+                                text = preset.name,
+                                color = Color(0xFFFAF7F2),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        Text(
+                            text = preset.subtitle,
+                            color = Color(0xFFC8C2B8),
+                            fontSize = 11.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "${preset.furniture.size} pieces • Est. $${minTotal}–$${maxTotal}",
+                            color = Color(0xFFE4835E),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun FurnitureCatalogTray(
     items: List<FurnitureCatalogItem>,
     selectedCategory: FurnitureCategory,
+    activeWallColorArgb: Long,
+    activeWallPatternId: String?,
     onSelectCategory: (FurnitureCategory) -> Unit,
     onPlaceFurniture: (FurnitureCatalogItem) -> Unit
 ) {
     val filtered = remember(items, selectedCategory) {
         if (selectedCategory == FurnitureCategory.ALL) items
         else items.filter { it.category == selectedCategory }
+    }
+    val recommendedIds = remember(activeWallColorArgb, activeWallPatternId, items) {
+        BuiltInCatalog.findRecommendedCatalogIds(activeWallColorArgb, activeWallPatternId, items)
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1262,30 +1512,52 @@ private fun FurnitureCatalogTray(
 
         LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             items(filtered, key = { it.id }) { item ->
+                val isHarmonyMatch = item.id in recommendedIds
                 Surface(
                     onClick = { onPlaceFurniture(item) },
                     shape = RoundedCornerShape(14.dp),
                     color = Color(0xFF282E30),
                     modifier = Modifier
-                        .width(156.dp)
+                        .width(164.dp)
                         .testTag("catalog_item_${item.id}")
                 ) {
                     Column(modifier = Modifier.padding(10.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
                             Box(
                                 modifier = Modifier
-                                    .size(18.dp)
+                                    .size(16.dp)
                                     .clip(CircleShape)
                                     .background(Color(item.primaryColorArgb.toInt()))
                                     .border(1.dp, Color(item.accentColorArgb.toInt()), CircleShape)
                             )
-                            Spacer(Modifier.width(8.dp))
+                            Spacer(Modifier.width(6.dp))
                             Text(
                                 text = item.priceRange,
                                 color = Color(0xFFE4835E),
                                 style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.SemiBold
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.weight(1f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
+                            if (isHarmonyMatch) {
+                                Surface(
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = Color(0xFF3E5E50),
+                                    modifier = Modifier.testTag("harmony_badge_${item.id}")
+                                ) {
+                                    Text(
+                                        text = "Match",
+                                        color = Color(0xFFDCEEE2),
+                                        fontSize = 9.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                    )
+                                }
+                            }
                         }
                         Spacer(Modifier.height(6.dp))
                         Text(
@@ -1311,6 +1583,9 @@ private fun FurnitureCatalogTray(
 @Composable
 private fun SelectedFurnitureInspector(
     item: PlacedFurniture,
+    isOverlapping: Boolean,
+    showAdvanced3D: Boolean,
+    onToggleAdvanced3D: () -> Unit,
     onBeginTransform: () -> Unit,
     onRotationChanged: (Float) -> Unit,
     onScaleChanged: (Float) -> Unit,
@@ -1328,8 +1603,12 @@ private fun SelectedFurnitureInspector(
             Column(modifier = Modifier.weight(1f)) {
                 Text(item.name, color = Color(0xFFFAF7F2), style = MaterialTheme.typography.titleMedium)
                 Text(
-                    text = "Scale: ${item.scaledWidthCm}W × ${item.scaledHeightCm}H × ${item.scaledDepthCm}D cm • Drag floor for X/Z, sliders for 3D lift/tilt",
-                    color = Color(0xFFC8C2B8),
+                    text = if (isOverlapping) {
+                        "Clearance warning: overlaps nearby item • ${item.scaledWidthCm}×${item.scaledDepthCm} cm"
+                    } else {
+                        "Scale: ${item.scaledWidthCm}W × ${item.scaledHeightCm}H × ${item.scaledDepthCm}D cm • Drag on floor"
+                    },
+                    color = if (isOverlapping) Color(0xFFFF9B88) else Color(0xFFC8C2B8),
                     style = MaterialTheme.typography.labelSmall
                 )
             }
@@ -1348,7 +1627,7 @@ private fun SelectedFurnitureInspector(
         }
 
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("3D Spin ${item.rotationDeg.roundToInt()}°", color = Color(0xFFFAF7F2), style = MaterialTheme.typography.labelSmall, modifier = Modifier.width(86.dp))
+            Text("Rotate ${item.rotationDeg.roundToInt()}°", color = Color(0xFFFAF7F2), style = MaterialTheme.typography.labelSmall, modifier = Modifier.width(86.dp))
             Slider(
                 value = item.rotationDeg,
                 onValueChange = onRotationChanged,
@@ -1379,37 +1658,60 @@ private fun SelectedFurnitureInspector(
                     .testTag("furniture_scale_slider")
             )
         }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("3D Height ${item.elevationCm.roundToInt()}cm", color = Color(0xFFFAF7F2), style = MaterialTheme.typography.labelSmall, modifier = Modifier.width(86.dp))
-            Slider(
-                value = item.elevationCm,
-                onValueChange = onElevationChanged,
-                onValueChangeFinished = {
-                    onBeginTransform()
-                    onEndTransform()
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Start
+        ) {
+            FilterChip(
+                selected = showAdvanced3D,
+                onClick = onToggleAdvanced3D,
+                leadingIcon = {
+                    Icon(Icons.Rounded.Tune, contentDescription = null, modifier = Modifier.size(15.dp))
                 },
-                valueRange = 0f..150f,
-                modifier = Modifier
-                    .weight(1f)
-                    .height(28.dp)
-                    .testTag("furniture_elevation_slider")
+                label = {
+                    Text(if (showAdvanced3D) "Hide Fine-tune 3D" else "Fine-tune 3D")
+                },
+                modifier = Modifier.testTag("toggle_advanced_3d_button")
             )
         }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("3D Tilt ${item.tiltDeg.roundToInt()}°", color = Color(0xFFFAF7F2), style = MaterialTheme.typography.labelSmall, modifier = Modifier.width(86.dp))
-            Slider(
-                value = item.tiltDeg,
-                onValueChange = onTiltChanged,
-                onValueChangeFinished = {
-                    onBeginTransform()
-                    onEndTransform()
-                },
-                valueRange = -25f..35f,
-                modifier = Modifier
-                    .weight(1f)
-                    .height(28.dp)
-                    .testTag("furniture_tilt_slider")
-            )
+
+        AnimatedVisibility(visible = showAdvanced3D) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("3D Height ${item.elevationCm.roundToInt()}cm", color = Color(0xFFFAF7F2), style = MaterialTheme.typography.labelSmall, modifier = Modifier.width(86.dp))
+                    Slider(
+                        value = item.elevationCm,
+                        onValueChange = onElevationChanged,
+                        onValueChangeFinished = {
+                            onBeginTransform()
+                            onEndTransform()
+                        },
+                        valueRange = 0f..150f,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(28.dp)
+                            .testTag("furniture_elevation_slider")
+                    )
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("3D Tilt ${item.tiltDeg.roundToInt()}°", color = Color(0xFFFAF7F2), style = MaterialTheme.typography.labelSmall, modifier = Modifier.width(86.dp))
+                    Slider(
+                        value = item.tiltDeg,
+                        onValueChange = onTiltChanged,
+                        onValueChangeFinished = {
+                            onBeginTransform()
+                            onEndTransform()
+                        },
+                        valueRange = -25f..35f,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(28.dp)
+                            .testTag("furniture_tilt_slider")
+                    )
+                }
+            }
         }
     }
 }
@@ -1417,20 +1719,26 @@ private fun SelectedFurnitureInspector(
 @Composable
 private fun LightingTray(
     isStudioPreview: Boolean,
+    hasRoomPhoto: Boolean,
     intensity: Float,
-    onIntensityChanged: (Float) -> Unit
+    floorPitchDeg: Float,
+    photoBlendRealistic: Boolean,
+    onIntensityChanged: (Float) -> Unit,
+    onFloorPitchChanged: (Float) -> Unit,
+    onTogglePhotoBlend: () -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Text("Lighting-Matched Shading", color = Color(0xFFFAF7F2), style = MaterialTheme.typography.titleMedium)
+            Text("Lighting & Floor Perspective", color = Color(0xFFFAF7F2), style = MaterialTheme.typography.titleMedium)
             Text("${(intensity * 100).roundToInt()}%", color = Color(0xFFE4835E), fontWeight = FontWeight.SemiBold)
         }
         Text(
             text = if (isStudioPreview) {
-                "Adjust ambient room light to preview how furniture & wall paint adapt."
+                "Match ambient room light, floor camera angle, and photo shadow blending."
             } else {
                 "Automatically synced with ARCore Light Estimation from your camera."
             },
@@ -1438,12 +1746,45 @@ private fun LightingTray(
             style = MaterialTheme.typography.labelSmall
         )
         if (isStudioPreview) {
-            Slider(
-                value = intensity,
-                onValueChange = onIntensityChanged,
-                valueRange = 0.35f..1.35f,
-                modifier = Modifier.testTag("lighting_slider")
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Light", color = Color(0xFFFAF7F2), style = MaterialTheme.typography.labelSmall, modifier = Modifier.width(72.dp))
+                Slider(
+                    value = intensity,
+                    onValueChange = onIntensityChanged,
+                    valueRange = 0.35f..1.35f,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(28.dp)
+                        .testTag("lighting_slider")
+                )
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = "Floor ${floorPitchDeg.roundToInt()}°",
+                    color = Color(0xFFFAF7F2),
+                    style = MaterialTheme.typography.labelSmall,
+                    modifier = Modifier.width(72.dp)
+                )
+                Slider(
+                    value = floorPitchDeg,
+                    onValueChange = onFloorPitchChanged,
+                    valueRange = -18f..22f,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(28.dp)
+                        .testTag("floor_pitch_slider")
+                )
+            }
+            if (hasRoomPhoto) {
+                FilterChip(
+                    selected = photoBlendRealistic,
+                    onClick = onTogglePhotoBlend,
+                    label = {
+                        Text(if (photoBlendRealistic) "Shadow Blend: On" else "Shadow Blend: Off")
+                    },
+                    modifier = Modifier.testTag("toggle_photo_blend_button")
+                )
+            }
         }
     }
 }

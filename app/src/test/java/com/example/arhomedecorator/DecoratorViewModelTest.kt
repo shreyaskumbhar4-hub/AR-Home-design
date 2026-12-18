@@ -15,6 +15,7 @@ import com.example.arhomedecorator.model.RoomToolMode
 import com.example.arhomedecorator.render.FurnitureMeshFactory
 import com.example.arhomedecorator.render.WallPatternGenerator
 import com.example.arhomedecorator.render.renderStudioRoomToBitmap
+import com.example.arhomedecorator.render.snapManualCornerPoint
 import com.example.arhomedecorator.viewmodel.DecoratorViewModel
 import com.example.arhomedecorator.viewmodel.UndoHistoryManager
 import org.junit.Assert.assertEquals
@@ -438,5 +439,60 @@ class DecoratorViewModelTest {
         assertEquals(360, snapshot.width)
         assertEquals(640, snapshot.height)
         snapshot.recycle()
+    }
+
+    @Test
+    fun `style preset applies coordinated room budget recommendations overlaps snap and floor pitch persist`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val vm1 = DecoratorViewModel(storage = LocalRoomStorageRepository(context))
+
+        // Apply Japandi Warmth preset in one step
+        vm1.applyStylePreset("japandi_warmth")
+        assertEquals(4, vm1.uiState.value.activeRoom.furniture.size)
+        assertEquals("linen_weave", vm1.uiState.value.activeRoom.activeWall.patternId)
+
+        val budget = BuiltInCatalog.calculateRoomBudget(
+            vm1.uiState.value.activeRoom.furniture,
+            vm1.uiState.value.catalogItems
+        )
+        assertEquals(4, budget.itemCount)
+        assertTrue(budget.minUsd > 0 && budget.maxUsd >= budget.minUsd)
+
+        // Color Harmony recommends matching items
+        val recommended = BuiltInCatalog.findRecommendedCatalogIds(
+            wallColorArgb = 0xFFC85A32L,
+            wallPatternId = null,
+            catalog = vm1.uiState.value.catalogItems
+        )
+        assertEquals(4, recommended.size)
+
+        // Undo reverts the entire style preset cleanly
+        vm1.undo()
+        assertTrue(vm1.uiState.value.activeRoom.furniture.isEmpty())
+
+        // Clearance overlap detection flags two pieces placed closely on the floor
+        vm1.placeFurniture(BuiltInCatalog.defaultFurniture.first(), normX = 0.50f, normY = 0.68f)
+        vm1.placeFurniture(BuiltInCatalog.defaultFurniture[1], normX = 0.51f, normY = 0.68f)
+        val overlaps = BuiltInCatalog.detectFurnitureOverlaps(vm1.uiState.value.activeRoom.furniture)
+        assertEquals(2, overlaps.size)
+
+        // Snap 90° aligns near-aligned X coordinate to previous point
+        val (snapped, snapLabel) = snapManualCornerPoint(
+            raw = NormalizedPoint(0.215f, 0.65f),
+            previousCorners = listOf(NormalizedPoint(0.20f, 0.20f)),
+            enabled = true
+        )
+        assertEquals(0.20f, snapped.x, 0.0001f)
+        assertEquals("90° Snap", snapLabel)
+
+        // Floor pitch persists & UI toggles work
+        vm1.setFloorPitchDeg(8f)
+        vm1.toggleBeforeAfter()
+        assertEquals(0.5f, vm1.uiState.value.beforeAfterSplit ?: 0f, 0.001f)
+        vm1.toggleAdvanced3DControls()
+        assertTrue(vm1.uiState.value.showAdvanced3DControls)
+
+        val vm2 = DecoratorViewModel(storage = LocalRoomStorageRepository(context))
+        assertEquals(8f, vm2.uiState.value.activeRoom.floorPitchDeg, 0.01f)
     }
 }

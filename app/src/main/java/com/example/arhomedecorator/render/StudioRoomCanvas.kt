@@ -39,6 +39,7 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -48,11 +49,13 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.arhomedecorator.data.BuiltInCatalog
 import com.example.arhomedecorator.model.FurnitureMeshKind
 import com.example.arhomedecorator.model.NormalizedPoint
 import com.example.arhomedecorator.model.PlacedFurniture
 import com.example.arhomedecorator.model.RoomDesign
 import com.example.arhomedecorator.model.RoomToolMode
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.max
@@ -85,11 +88,15 @@ fun RoomInteractiveOverlay(
     showScaleCheck: Boolean,
     ambientLightIntensity: Float,
     isStudioPreview: Boolean,
+    beforeAfterSplit: Float? = null,
+    snapWallEdges: Boolean = true,
+    photoBlendRealistic: Boolean = true,
     modifier: Modifier = Modifier,
     onAddManualCorner: (NormalizedPoint) -> Unit,
     onBeginEraser: (NormalizedPoint) -> Unit,
     onMoveEraser: (NormalizedPoint) -> Unit,
     onEndEraser: () -> Unit,
+    onBeforeAfterSplitChange: (Float) -> Unit = {},
     onSelectWall: (String) -> Unit = {},
     onSelectFurniture: (String?) -> Unit,
     onBeginFurnitureTransform: () -> Unit,
@@ -101,19 +108,42 @@ fun RoomInteractiveOverlay(
     val currentRoom by rememberUpdatedState(room)
     val currentTool by rememberUpdatedState(selectedTool)
     val currentSelectedId by rememberUpdatedState(selectedFurnitureId)
+    val currentPendingCorners by rememberUpdatedState(pendingManualCorners)
+    val currentSnapEnabled by rememberUpdatedState(snapWallEdges)
+    val currentSplit by rememberUpdatedState(beforeAfterSplit)
 
     var activeEraserCursor by remember { mutableStateOf<NormalizedPoint?>(null) }
+    var activeLoupeCorner by remember { mutableStateOf<Pair<NormalizedPoint, String?>?>(null) }
 
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
             .testTag("room_canvas")
-            .pointerInput(currentTool) {
+            .pointerInput(currentTool, currentSnapEnabled, currentSplit) {
                 if (currentTool == RoomToolMode.MANUAL_WALL) {
-                    detectTapGestures { offset ->
-                        val nx = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
-                        val ny = (offset.y / size.height.toFloat()).coerceIn(0f, 1f)
-                        onAddManualCorner(NormalizedPoint(nx, ny))
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        var latest = NormalizedPoint(
+                            (down.position.x / size.width.toFloat()).coerceIn(0f, 1f),
+                            (down.position.y / size.height.toFloat()).coerceIn(0f, 1f)
+                        )
+                        var snapped = snapManualCornerPoint(latest, currentPendingCorners, currentSnapEnabled)
+                        activeLoupeCorner = snapped
+                        do {
+                            val event = awaitPointerEvent()
+                            val active = event.changes.firstOrNull { it.pressed }
+                            if (active != null) {
+                                latest = NormalizedPoint(
+                                    (active.position.x / size.width.toFloat()).coerceIn(0f, 1f),
+                                    (active.position.y / size.height.toFloat()).coerceIn(0f, 1f)
+                                )
+                                snapped = snapManualCornerPoint(latest, currentPendingCorners, currentSnapEnabled)
+                                activeLoupeCorner = snapped
+                                active.consume()
+                            }
+                        } while (event.changes.any { it.pressed })
+                        activeLoupeCorner = null
+                        onAddManualCorner(snapped.first)
                     }
                 } else {
                     detectTapGestures { offset ->
@@ -134,6 +164,18 @@ fun RoomInteractiveOverlay(
                                     onSelectWall(tappedWall.id)
                                 }
                             }
+                        }
+                    }
+                }
+            }
+            .pointerInput(currentSplit) {
+                val split = currentSplit
+                if (split != null) {
+                    detectDragGestures { change, _ ->
+                        val nx = (change.position.x / size.width.toFloat()).coerceIn(0.08f, 0.92f)
+                        if (abs(nx - (currentSplit ?: 0.5f)) < 0.16f) {
+                            change.consume()
+                            onBeforeAfterSplitChange(nx)
                         }
                     }
                 }
@@ -247,13 +289,14 @@ fun RoomInteractiveOverlay(
         val widthPx = with(density) { maxWidth.toPx() }
         val heightPx = with(density) { maxHeight.toPx() }
 
-        val roomPhotoBitmap = remember(room.roomPhotoPath, isStudioPreview) {
+        val roomPhotoRaw = remember(room.roomPhotoPath, isStudioPreview) {
             if (isStudioPreview && !room.roomPhotoPath.isNullOrBlank()) {
-                WallPatternGenerator.getRoomPhotoBitmap(room.roomPhotoPath)?.asImageBitmap()
+                WallPatternGenerator.getRoomPhotoBitmap(room.roomPhotoPath)
             } else {
                 null
             }
         }
+        val roomPhotoBitmap = remember(roomPhotoRaw) { roomPhotoRaw?.asImageBitmap() }
         val hasRoomPhoto = roomPhotoBitmap != null
         val defaultQuad = if (hasRoomPhoto) DefaultPhotoWallQuad else DefaultStudioWallQuad
         val activeWallCorners = if (room.activeWall.manualCorners.size >= 3) {
@@ -264,10 +307,15 @@ fun RoomInteractiveOverlay(
             emptyList()
         }
 
+        val overlappingIds = remember(room.furniture) {
+            BuiltInCatalog.detectFurnitureOverlaps(room.furniture)
+        }
+
         val wallOverlayBitmap = remember(
             room.walls,
             room.roomPhotoPath,
             hasRoomPhoto,
+            photoBlendRealistic,
             ambientLightIntensity,
             isStudioPreview,
             widthPx.toInt(),
@@ -282,7 +330,8 @@ fun RoomInteractiveOverlay(
                     width = bmpW,
                     height = bmpH,
                     defaultCorners = defaultQuad,
-                    lightIntensity = ambientLightIntensity
+                    lightIntensity = ambientLightIntensity,
+                    backdropBitmap = if (photoBlendRealistic) roomPhotoRaw else null
                 ).asImageBitmap()
             }
         }
@@ -294,24 +343,49 @@ fun RoomInteractiveOverlay(
                 } else {
                     drawStudioRoomBackdrop(ambientLightIntensity)
                 }
-                wallOverlayBitmap?.let { bmp ->
-                    drawImage(
-                        image = bmp,
-                        dstSize = IntSize(size.width.toInt(), size.height.toInt())
-                    )
-                }
-                if (roomPhotoBitmap == null) {
-                    drawStudioRoomTrim(corners = defaultQuad)
-                }
-                room.furniture
-                    .sortedBy { it.normY }
-                    .forEach { item ->
-                        drawStudioFurniture3D(
-                            item = item,
-                            isSelected = item.instanceId == selectedFurnitureId,
-                            lightIntensity = ambientLightIntensity
+                val splitX = beforeAfterSplit?.let { size.width * it } ?: 0f
+                clipRect(left = splitX, top = 0f, right = size.width, bottom = size.height) {
+                    wallOverlayBitmap?.let { bmp ->
+                        drawImage(
+                            image = bmp,
+                            dstSize = IntSize(size.width.toInt(), size.height.toInt())
                         )
                     }
+                    if (roomPhotoBitmap == null) {
+                        drawStudioRoomTrim(corners = defaultQuad)
+                    }
+                    room.furniture
+                        .sortedBy { it.normY }
+                        .forEach { item ->
+                            drawStudioFurniture3D(
+                                item = item,
+                                isSelected = item.instanceId == selectedFurnitureId,
+                                isOverlapping = item.instanceId in overlappingIds,
+                                showClearanceRing = showScaleCheck,
+                                floorPitchDeg = room.floorPitchDeg,
+                                lightIntensity = ambientLightIntensity
+                            )
+                        }
+                }
+                if (beforeAfterSplit != null) {
+                    drawLine(
+                        color = Color.White,
+                        start = Offset(splitX, 0f),
+                        end = Offset(splitX, size.height),
+                        strokeWidth = 2.5.dp.toPx()
+                    )
+                    drawCircle(
+                        color = Color(0xFFE07A5F),
+                        radius = 14.dp.toPx(),
+                        center = Offset(splitX, size.height * 0.48f)
+                    )
+                    drawCircle(
+                        color = Color.White,
+                        radius = 14.dp.toPx(),
+                        center = Offset(splitX, size.height * 0.48f),
+                        style = Stroke(width = 2.dp.toPx())
+                    )
+                }
             } else {
                 // In AR mode, draw clean selection ring on selected item's projected floor location
                 room.furniture.firstOrNull { it.instanceId == selectedFurnitureId }?.let { sel ->
@@ -332,6 +406,13 @@ fun RoomInteractiveOverlay(
             // Draw N-point manual wall outline pins & preview polygon when editing or active
             if (selectedTool == RoomToolMode.MANUAL_WALL || pendingManualCorners.isNotEmpty()) {
                 drawPendingManualCorners(pendingManualCorners)
+            }
+            activeLoupeCorner?.let { (pt, snapLabel) ->
+                drawWallMagnifierLoupe(
+                    point = pt,
+                    previousPoints = pendingManualCorners,
+                    hasSnap = snapLabel != null
+                )
             }
             if (activeWallCorners.size >= 3 &&
                 (selectedTool == RoomToolMode.ERASER ||
@@ -605,6 +686,7 @@ private fun projectFurnitureMesh(
     item: PlacedFurniture,
     canvasWidth: Float,
     canvasHeight: Float,
+    floorPitchDeg: Float,
     lightIntensity: Float
 ): List<ProjectedTriangle> {
     val scale = item.scale.coerceIn(0.45f, 2.0f)
@@ -632,7 +714,7 @@ private fun projectFurnitureMesh(
     val yawRad = Math.toRadians(item.rotationDeg.toDouble()).toFloat()
     val cosY = cos(yawRad)
     val sinY = sin(yawRad)
-    val pitchRad = Math.toRadians((16.0 - item.tiltDeg).coerceIn(-35.0, 60.0)).toFloat()
+    val pitchRad = Math.toRadians((16.0 + floorPitchDeg - item.tiltDeg).coerceIn(-35.0, 60.0)).toFloat()
     val cosP = cos(pitchRad)
     val sinP = sin(pitchRad)
 
@@ -732,6 +814,9 @@ private fun projectFurnitureMesh(
 private fun DrawScope.drawStudioFurniture3D(
     item: PlacedFurniture,
     isSelected: Boolean,
+    isOverlapping: Boolean,
+    showClearanceRing: Boolean,
+    floorPitchDeg: Float,
     lightIntensity: Float
 ) {
     val depthScale = computeDepthScale(item.normY)
@@ -798,11 +883,12 @@ private fun DrawScope.drawStudioFurniture3D(
         )
     }
 
-    // Perspective 3D selection ring on the floor footprint
-    if (isSelected) {
+    // Perspective 3D selection / clearance warning ring on the floor footprint
+    if (isSelected || (isOverlapping && showClearanceRing)) {
+        val ringColor = if (isOverlapping) Color(0xFFFF6E52) else Color(0xFFE07A5F)
         rotate(degrees = -item.rotationDeg, pivot = Offset(floorCx, floorCy)) {
             drawOval(
-                color = Color(0xFFE07A5F),
+                color = ringColor,
                 topLeft = Offset(floorCx - footprintW * 0.60f, floorCy - footprintD * 0.55f),
                 size = Size(footprintW * 1.20f, footprintD * 1.10f),
                 style = Stroke(
@@ -818,6 +904,7 @@ private fun DrawScope.drawStudioFurniture3D(
         item = item,
         canvasWidth = size.width,
         canvasHeight = size.height,
+        floorPitchDeg = floorPitchDeg,
         lightIntensity = lightIntensity
     )
     val triPath = Path()
@@ -831,6 +918,83 @@ private fun DrawScope.drawStudioFurniture3D(
         drawPath(path = triPath, color = fillColor)
         drawPath(path = triPath, color = fillColor, style = Stroke(width = 0.7f))
     }
+}
+
+fun snapManualCornerPoint(
+    raw: NormalizedPoint,
+    previousCorners: List<NormalizedPoint>,
+    enabled: Boolean
+): Pair<NormalizedPoint, String?> {
+    if (!enabled) return raw to null
+    var x = raw.x.coerceIn(0.02f, 0.98f)
+    var y = raw.y.coerceIn(0.04f, 0.92f)
+    var label: String? = null
+    val edgeGuidesX = listOf(0.05f, 0.08f, 0.50f, 0.92f, 0.95f)
+    val edgeGuidesY = listOf(0.08f, 0.12f, 0.58f, 0.66f)
+    val threshold = 0.026f
+
+    previousCorners.lastOrNull()?.let { prev ->
+        if (abs(x - prev.x) < threshold) {
+            x = prev.x
+            label = "90° Snap"
+        }
+        if (abs(y - prev.y) < threshold) {
+            y = prev.y
+            label = "90° Snap"
+        }
+    }
+    if (label == null) {
+        edgeGuidesX.firstOrNull { abs(x - it) < threshold }?.let {
+            x = it
+            label = "Edge Snap"
+        }
+        edgeGuidesY.firstOrNull { abs(y - it) < threshold }?.let {
+            y = it
+            label = "Edge Snap"
+        }
+    }
+    return NormalizedPoint(x, y) to label
+}
+
+private fun DrawScope.drawWallMagnifierLoupe(
+    point: NormalizedPoint,
+    previousPoints: List<NormalizedPoint>,
+    hasSnap: Boolean
+) {
+    val px = point.x * size.width
+    val py = point.y * size.height
+    val radius = 44.dp.toPx()
+    val cx = px.coerceIn(radius + 12f, size.width - radius - 12f)
+    val cy = (py - radius * 1.9f).coerceAtLeast(radius + 18f)
+
+    drawCircle(color = Color(0xEC161A1B), radius = radius, center = Offset(cx, cy))
+    clipRect(left = cx - radius, top = cy - radius, right = cx + radius, bottom = cy + radius) {
+        // Crosshair
+        drawLine(Color(0x55FAF7F2), Offset(cx - radius, cy), Offset(cx + radius, cy), strokeWidth = 1.5f)
+        drawLine(Color(0x55FAF7F2), Offset(cx, cy - radius), Offset(cx, cy + radius), strokeWidth = 1.5f)
+        // Zoomed segment from previous corner
+        previousPoints.lastOrNull()?.let { prev ->
+            val dx = (prev.x * size.width - px) * 2.2f
+            val dy = (prev.y * size.height - py) * 2.2f
+            drawLine(
+                color = Color(0xFFE07A5F),
+                start = Offset(cx + dx, cy + dy),
+                end = Offset(cx, cy),
+                strokeWidth = 3f
+            )
+        }
+        drawCircle(
+            color = if (hasSnap) Color(0xFF6BCB77) else Color(0xFFE07A5F),
+            radius = 5.dp.toPx(),
+            center = Offset(cx, cy)
+        )
+    }
+    drawCircle(
+        color = if (hasSnap) Color(0xFF6BCB77) else Color.White,
+        radius = radius,
+        center = Offset(cx, cy),
+        style = Stroke(width = 2.5.dp.toPx())
+    )
 }
 
 private fun DrawScope.drawPendingManualCorners(points: List<NormalizedPoint>) {
@@ -1017,7 +1181,8 @@ fun renderStudioRoomToBitmap(
         width = width,
         height = height,
         defaultCorners = defaultQuad,
-        lightIntensity = ambientLightIntensity
+        lightIntensity = ambientLightIntensity,
+        backdropBitmap = roomPhoto
     )
     canvas.drawBitmap(wallBmp, 0f, 0f, null)
     wallBmp.recycle()
@@ -1065,6 +1230,7 @@ fun renderStudioRoomToBitmap(
             item = item,
             canvasWidth = width.toFloat(),
             canvasHeight = height.toFloat(),
+            floorPitchDeg = room.floorPitchDeg,
             lightIntensity = ambientLightIntensity
         )
         triangles.forEach { tri ->

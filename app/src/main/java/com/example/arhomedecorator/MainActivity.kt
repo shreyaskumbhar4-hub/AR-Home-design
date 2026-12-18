@@ -267,7 +267,14 @@ class MainActivity : ComponentActivity() {
                     onDismissStatusBanner = viewModel::clearStatusBanner,
                     onResetAllChanges = viewModel::resetAllChanges,
                     onToggleUpperPanel = viewModel::toggleUpperPanel,
-                    onToggleBottomPanel = viewModel::toggleBottomPanel
+                    onToggleBottomPanel = viewModel::toggleBottomPanel,
+                    onApplyStylePreset = viewModel::applyStylePreset,
+                    onToggleBeforeAfter = viewModel::toggleBeforeAfter,
+                    onBeforeAfterSplitChanged = viewModel::setBeforeAfterSplit,
+                    onToggleAdvanced3DControls = viewModel::toggleAdvanced3DControls,
+                    onToggleWallSnap = viewModel::toggleWallSnap,
+                    onTogglePhotoBlend = viewModel::togglePhotoBlendRealistic,
+                    onFloorPitchChanged = viewModel::setFloorPitchDeg
                 )
             }
         }

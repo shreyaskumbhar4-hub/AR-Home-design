@@ -1,14 +1,21 @@
 package com.example.arhomedecorator.data
 
 import android.content.Context
+import android.graphics.Color as AndroidColor
+import com.example.arhomedecorator.model.BudgetEstimate
 import com.example.arhomedecorator.model.FurnitureCatalogItem
 import com.example.arhomedecorator.model.FurnitureCategory
 import com.example.arhomedecorator.model.FurnitureMeshKind
+import com.example.arhomedecorator.model.PlacedFurniture
+import com.example.arhomedecorator.model.PresetPlacementSpec
+import com.example.arhomedecorator.model.RoomStylePreset
 import com.example.arhomedecorator.model.WallPatternSpec
 import com.example.arhomedecorator.model.WallPatternStyle
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import kotlin.math.abs
+import kotlin.math.hypot
 
 object BuiltInCatalog {
 
@@ -205,6 +212,142 @@ object BuiltInCatalog {
             subtitle = "Oak gallery frame"
         )
     )
+
+    val stylePresets: List<RoomStylePreset> = listOf(
+        RoomStylePreset(
+            id = "japandi_warmth",
+            name = "Japandi Calm",
+            subtitle = "Warm linen • Oak & boucle",
+            wallColorArgb = 0xFFE8DFD1L,
+            wallPatternId = "linen_weave",
+            wallOpacity = 0.68f,
+            furniture = listOf(
+                PresetPlacementSpec("decor_rug", 0.50f, 0.77f, 0f, 1.0f),
+                PresetPlacementSpec("sofa_nordic", 0.48f, 0.64f, 0f, 1.0f),
+                PresetPlacementSpec("table_coffee", 0.50f, 0.76f, 0f, 0.95f),
+                PresetPlacementSpec("decor_plant", 0.79f, 0.64f, 0f, 1.0f)
+            )
+        ),
+        RoomStylePreset(
+            id = "mid_century_terracotta",
+            name = "Mid-Century",
+            subtitle = "Terracotta • Walnut & brass",
+            wallColorArgb = 0xFFC85A32L,
+            wallPatternId = null,
+            wallOpacity = 0.68f,
+            furniture = listOf(
+                PresetPlacementSpec("storage_tv_console", 0.44f, 0.60f, 0f, 1.0f),
+                PresetPlacementSpec("chair_lounge", 0.74f, 0.70f, 330f, 1.0f),
+                PresetPlacementSpec("table_coffee", 0.46f, 0.76f, 0f, 0.95f),
+                PresetPlacementSpec("lamp_floor", 0.20f, 0.61f, 0f, 1.0f)
+            )
+        ),
+        RoomStylePreset(
+            id = "industrial_loft",
+            name = "Loft Studio",
+            subtitle = "Concrete • Steel & slate",
+            wallColorArgb = 0xFF3E4E59L,
+            wallPatternId = "concrete_loft",
+            wallOpacity = 0.72f,
+            furniture = listOf(
+                PresetPlacementSpec("storage_bookshelf", 0.21f, 0.59f, 12f, 1.0f),
+                PresetPlacementSpec("table_dining", 0.56f, 0.72f, 0f, 0.95f),
+                PresetPlacementSpec("chair_dining", 0.36f, 0.74f, 80f, 1.0f),
+                PresetPlacementSpec("decor_mirror", 0.80f, 0.60f, 345f, 1.0f)
+            )
+        ),
+        RoomStylePreset(
+            id = "coastal_botanical",
+            name = "Sage Retreat",
+            subtitle = "Botanical • Travertine & stoneware",
+            wallColorArgb = 0xFF4A6B5DL,
+            wallPatternId = "botanical_sage",
+            wallOpacity = 0.70f,
+            furniture = listOf(
+                PresetPlacementSpec("bed_platform", 0.46f, 0.68f, 0f, 0.95f),
+                PresetPlacementSpec("storage_nightstand", 0.76f, 0.64f, 0f, 1.0f),
+                PresetPlacementSpec("lamp_table", 0.76f, 0.64f, 0f, 1.0f),
+                PresetPlacementSpec("decor_plant", 0.19f, 0.65f, 0f, 1.0f)
+            )
+        )
+    )
+
+    fun parsePriceRangeUsd(priceRange: String): IntRange {
+        val numbers = Regex("[0-9,]+").findAll(priceRange)
+            .mapNotNull { it.value.replace(",", "").toIntOrNull() }
+            .toList()
+        return when {
+            numbers.size >= 2 -> numbers[0]..numbers[1]
+            numbers.size == 1 -> numbers[0]..numbers[0]
+            else -> 0..0
+        }
+    }
+
+    fun calculateRoomBudget(
+        furniture: List<PlacedFurniture>,
+        catalog: List<FurnitureCatalogItem>
+    ): BudgetEstimate {
+        val byId = catalog.associateBy { it.id }
+        var minTotal = 0
+        var maxTotal = 0
+        furniture.forEach { placed ->
+            val item = byId[placed.catalogId] ?: return@forEach
+            val range = parsePriceRangeUsd(item.priceRange)
+            minTotal += range.first
+            maxTotal += range.last
+        }
+        return BudgetEstimate(minUsd = minTotal, maxUsd = maxTotal, itemCount = furniture.size)
+    }
+
+    /** Recommends top harmonious furniture items that complement the current wall color & finish. */
+    fun findRecommendedCatalogIds(
+        wallColorArgb: Long,
+        wallPatternId: String?,
+        catalog: List<FurnitureCatalogItem>
+    ): Set<String> {
+        val effectiveColor = wallPatterns.firstOrNull { it.id == wallPatternId }?.baseColorArgb ?: wallColorArgb
+        val wallHsv = FloatArray(3)
+        AndroidColor.colorToHSV(effectiveColor.toInt(), wallHsv)
+        val wallBright = wallHsv[2]
+        val wallSat = wallHsv[1]
+
+        return catalog
+            .sortedByDescending { item ->
+                val itemHsv = FloatArray(3)
+                AndroidColor.colorToHSV(item.primaryColorArgb.toInt(), itemHsv)
+                val lumDiff = abs(wallBright - itemHsv[2]) // Tonal contrast looks balanced
+                val satBalance = 1f - abs((wallSat + itemHsv[1]) * 0.5f - 0.35f)
+                val hueDiff = abs(wallHsv[0] - itemHsv[0]).let { minOf(it, 360f - it) } / 180f
+                // Warm neutrals & tonal contrast score higher; avoid identical oversaturated clashes
+                lumDiff * 1.4f + satBalance * 0.8f + (if (itemHsv[1] < 0.25f) 0.45f else hueDiff * 0.6f)
+            }
+            .take(4)
+            .map { it.id }
+            .toSet()
+    }
+
+    /** Detects overlapping floor footprints (ignoring flat rugs and elevated items > 35cm off floor). */
+    fun detectFurnitureOverlaps(furniture: List<PlacedFurniture>): Set<String> {
+        val floorItems = furniture.filter {
+            it.meshKind != FurnitureMeshKind.AREA_RUG && it.elevationCm < 35f
+        }
+        val overlapping = mutableSetOf<String>()
+        for (i in floorItems.indices) {
+            for (j in i + 1 until floorItems.size) {
+                val a = floorItems[i]
+                val b = floorItems[j]
+                val minSepX = ((a.scaledWidthCm + b.scaledWidthCm) / 2f) / 420f
+                val minSepY = ((a.scaledDepthCm + b.scaledDepthCm) / 2f) / 420f
+                val dx = abs(a.normX - b.normX) / minSepX.coerceAtLeast(0.05f)
+                val dy = abs(a.normY - b.normY) / minSepY.coerceAtLeast(0.05f)
+                if (hypot(dx, dy) < 0.88f) {
+                    overlapping.add(a.instanceId)
+                    overlapping.add(b.instanceId)
+                }
+            }
+        }
+        return overlapping
+    }
 
     fun loadCachedOrDefaultCatalog(context: Context): List<FurnitureCatalogItem> {
         val cacheFile = File(context.filesDir, "catalogue_cache.json")

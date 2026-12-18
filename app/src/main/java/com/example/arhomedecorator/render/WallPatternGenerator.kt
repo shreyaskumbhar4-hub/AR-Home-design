@@ -274,7 +274,8 @@ object WallPatternGenerator {
         width: Int,
         height: Int,
         defaultCorners: List<NormalizedPoint>?,
-        lightIntensity: Float = 1f
+        lightIntensity: Float = 1f,
+        backdropBitmap: Bitmap? = null
     ): Bitmap {
         val w = width.coerceAtLeast(32)
         val h = height.coerceAtLeast(32)
@@ -294,7 +295,8 @@ object WallPatternGenerator {
                     w = w,
                     h = h,
                     wallCorners = corners,
-                    lightIntensity = lightIntensity
+                    lightIntensity = lightIntensity,
+                    backdropBitmap = backdropBitmap
                 )
             }
         }
@@ -316,7 +318,7 @@ object WallPatternGenerator {
         val h = height.coerceAtLeast(32)
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
-        drawSingleWallOnCanvas(canvas, wall, w, h, wallCorners, lightIntensity)
+        drawSingleWallOnCanvas(canvas, wall, w, h, wallCorners, lightIntensity, backdropBitmap = null)
         return bmp
     }
 
@@ -326,7 +328,8 @@ object WallPatternGenerator {
         w: Int,
         h: Int,
         wallCorners: List<NormalizedPoint>,
-        lightIntensity: Float
+        lightIntensity: Float,
+        backdropBitmap: Bitmap?
     ) {
         val poly = Path()
         if (wallCorners.size >= 3) {
@@ -343,6 +346,28 @@ object WallPatternGenerator {
         val layerId = canvas.saveLayer(0f, 0f, w.toFloat(), h.toFloat(), null)
         canvas.clipPath(poly)
 
+        val useMultiply = backdropBitmap != null && backdropBitmap.width > 0 && backdropBitmap.height > 0
+        if (useMultiply && backdropBitmap != null) {
+            val srcAspect = backdropBitmap.width.toFloat() / backdropBitmap.height.toFloat()
+            val dstAspect = w.toFloat() / h.toFloat()
+            val srcRect = if (srcAspect > dstAspect) {
+                val cw = (backdropBitmap.height * dstAspect).toInt().coerceIn(1, backdropBitmap.width)
+                val cx = ((backdropBitmap.width - cw) / 2).coerceAtLeast(0)
+                android.graphics.Rect(cx, 0, cx + cw, backdropBitmap.height)
+            } else {
+                val ch = (backdropBitmap.width / dstAspect).toInt().coerceIn(1, backdropBitmap.height)
+                val cy = ((backdropBitmap.height - ch) / 2).coerceAtLeast(0)
+                android.graphics.Rect(0, cy, backdropBitmap.width, cy + ch)
+            }
+            canvas.drawBitmap(
+                backdropBitmap,
+                srcRect,
+                RectF(0f, 0f, w.toFloat(), h.toFloat()),
+                Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+            )
+        }
+
+        val multiplyMode = if (useMultiply) PorterDuffXfermode(PorterDuff.Mode.MULTIPLY) else null
         val alphaInt = (wall.opacity.coerceIn(0.15f, 1f) * 255).toInt()
         val imported = wall.customImagePath?.let { getImportedImageBitmap(it) }
         val patternSpec = wall.patternId?.let { id ->
@@ -352,6 +377,7 @@ object WallPatternGenerator {
         if (imported != null) {
             val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
                 alpha = alphaInt
+                xfermode = multiplyMode
             }
             canvas.drawBitmap(imported, null, RectF(0f, 0f, w.toFloat(), h.toFloat()), paint)
         } else if (patternSpec != null) {
@@ -364,6 +390,7 @@ object WallPatternGenerator {
             val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 this.shader = shader
                 alpha = alphaInt
+                xfermode = multiplyMode
             }
             canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), paint)
         } else {
@@ -371,6 +398,7 @@ object WallPatternGenerator {
                 color = applyLightToColor(wall.colorArgb.toInt(), lightIntensity)
                 alpha = alphaInt
                 style = Paint.Style.FILL
+                xfermode = multiplyMode
             }
             canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), paint)
         }

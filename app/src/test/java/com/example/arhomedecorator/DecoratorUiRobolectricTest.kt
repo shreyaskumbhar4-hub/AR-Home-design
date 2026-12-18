@@ -103,7 +103,14 @@ class DecoratorUiRobolectricTest {
                     onDismissStatusBanner = vm::clearStatusBanner,
                     onResetAllChanges = vm::resetAllChanges,
                     onToggleUpperPanel = vm::toggleUpperPanel,
-                    onToggleBottomPanel = vm::toggleBottomPanel
+                    onToggleBottomPanel = vm::toggleBottomPanel,
+                    onApplyStylePreset = vm::applyStylePreset,
+                    onToggleBeforeAfter = vm::toggleBeforeAfter,
+                    onBeforeAfterSplitChanged = vm::setBeforeAfterSplit,
+                    onToggleAdvanced3DControls = vm::toggleAdvanced3DControls,
+                    onToggleWallSnap = vm::toggleWallSnap,
+                    onTogglePhotoBlend = vm::togglePhotoBlendRealistic,
+                    onFloorPitchChanged = vm::setFloorPitchDeg
                 )
             }
         }
@@ -298,7 +305,7 @@ class DecoratorUiRobolectricTest {
         composeRule.onNodeWithTag("open_studio_button").performClick()
         composeRule.waitForIdle()
 
-        // Place a 3D sofa and verify 3D Spin, Size, Height, and Tilt controls are available
+        // Place a 3D sofa: Rotate and Size are visible by default; Height and Tilt are behind Fine-tune 3D
         composeRule.onNodeWithTag("tool_furniture").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("catalog_item_sofa_nordic").assertIsDisplayed().performClick()
@@ -306,6 +313,11 @@ class DecoratorUiRobolectricTest {
 
         composeRule.onNodeWithTag("furniture_rotate_slider").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("furniture_scale_slider").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("furniture_elevation_slider").assertDoesNotExist()
+        composeRule.onNodeWithTag("furniture_tilt_slider").assertDoesNotExist()
+
+        composeRule.onNodeWithTag("toggle_advanced_3d_button").performScrollTo().performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("furniture_elevation_slider").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("furniture_tilt_slider").performScrollTo().assertIsDisplayed()
 
@@ -325,5 +337,33 @@ class DecoratorUiRobolectricTest {
         composeRule.onNodeWithTag("toggle_bottom_panel_button").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("tool_furniture").assertIsDisplayed()
+    }
+
+    @Test
+    fun cuj_stylePresetsBudgetAndBeforeAfter() {
+        val vm = launchWorkspace(arSupported = false, hasPermission = false)
+        composeRule.onNodeWithTag("open_studio_button").performClick()
+        composeRule.waitForIdle()
+
+        // Open Furniture -> switch to Room Styles tab -> apply Japandi Warmth preset
+        composeRule.onNodeWithTag("tool_furniture").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("toggle_styles_tab").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("style_preset_japandi_warmth").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        assertEquals(4, vm.uiState.value.activeRoom.furniture.size)
+
+        // Live Budget pill & Before/After toggle are shown in GuidanceStrip
+        composeRule.onNodeWithTag("budget_hud_pill").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("before_after_toggle").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertEquals(0.5f, vm.uiState.value.beforeAfterSplit ?: 0f, 0.01f)
+
+        // Undo reverts the style preset
+        composeRule.onNodeWithTag("undo_button").performClick()
+        composeRule.waitForIdle()
+        assertEquals(0, vm.uiState.value.activeRoom.furniture.size)
     }
 }

@@ -56,6 +56,7 @@ class DecoratorViewModel(
             savedRooms = initialWorkspace.rooms,
             catalogItems = catalogItems,
             builtInPatterns = BuiltInCatalog.wallPatterns,
+            stylePresets = BuiltInCatalog.stylePresets,
             isOffline = initialIsOffline
         )
     )
@@ -462,6 +463,75 @@ class DecoratorViewModel(
 
     fun toggleBottomPanel() {
         _uiState.update { it.copy(isBottomPanelHidden = !it.isBottomPanelHidden) }
+    }
+
+    fun toggleAdvanced3DControls() {
+        _uiState.update { it.copy(showAdvanced3DControls = !it.showAdvanced3DControls) }
+    }
+
+    fun toggleBeforeAfter() {
+        _uiState.update { state ->
+            val nextSplit = if (state.beforeAfterSplit == null) 0.5f else null
+            state.copy(beforeAfterSplit = nextSplit)
+        }
+    }
+
+    fun setBeforeAfterSplit(splitNorm: Float) {
+        _uiState.update { it.copy(beforeAfterSplit = splitNorm.coerceIn(0.08f, 0.92f)) }
+    }
+
+    fun toggleWallSnap() {
+        _uiState.update { it.copy(snapWallEdges = !it.snapWallEdges) }
+    }
+
+    fun togglePhotoBlendRealistic() {
+        _uiState.update { it.copy(photoBlendRealistic = !it.photoBlendRealistic) }
+    }
+
+    fun setFloorPitchDeg(pitchDeg: Float) {
+        val clamped = pitchDeg.coerceIn(-18f, 22f)
+        updateRoomWithoutUndo { room ->
+            room.copy(floorPitchDeg = clamped)
+        }
+    }
+
+    fun applyStylePreset(presetId: String) {
+        val state = _uiState.value
+        val preset = state.stylePresets.firstOrNull { it.id == presetId } ?: return
+        val catalogById = state.catalogItems.associateBy { it.id }
+        val newFurniture = preset.furniture.mapNotNull { spec ->
+            val item = catalogById[spec.catalogId] ?: return@mapNotNull null
+            PlacedFurniture(
+                instanceId = UUID.randomUUID().toString(),
+                catalogId = item.id,
+                name = item.name,
+                meshKind = item.meshKind,
+                normX = spec.normX.coerceIn(0.12f, 0.88f),
+                normY = spec.normY.coerceIn(0.45f, 0.88f),
+                worldX = (spec.normX - 0.5f) * 2.8f,
+                worldY = -0.35f,
+                worldZ = -0.9f - (1f - spec.normY) * 2.4f,
+                rotationDeg = spec.rotationDeg,
+                scale = spec.scale,
+                baseWidthCm = item.widthCm,
+                baseHeightCm = item.heightCm,
+                baseDepthCm = item.depthCm,
+                primaryColorArgb = item.primaryColorArgb,
+                accentColorArgb = item.accentColorArgb
+            )
+        }
+        mutateActiveRoom(selectFurnitureId = newFurniture.firstOrNull()?.instanceId) { room ->
+            val updatedRoom = updateWallInRoom(room) { w ->
+                w.copy(
+                    colorArgb = preset.wallColorArgb,
+                    patternId = preset.wallPatternId,
+                    customImagePath = null,
+                    opacity = preset.wallOpacity
+                )
+            }
+            updatedRoom.copy(furniture = newFurniture)
+        }
+        _uiState.update { it.copy(statusBanner = "${preset.name} applied — tap Undo anytime to revert.") }
     }
 
     fun deleteWall(wallId: String) {

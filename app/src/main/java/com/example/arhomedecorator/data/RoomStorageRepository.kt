@@ -169,6 +169,7 @@ class LocalRoomStorageRepository(private val context: Context) : RoomStorageRepo
         put("name", room.name)
         put("activeWallId", room.activeWallId)
         room.roomPhotoPath?.let { put("roomPhotoPath", it) }
+        put("floorPitchDeg", room.floorPitchDeg.toDouble())
         put("updatedAtMillis", room.updatedAtMillis)
         put("walls", JSONArray().apply {
             room.walls.forEach { put(serializeWall(it)) }
@@ -261,6 +262,7 @@ class LocalRoomStorageRepository(private val context: Context) : RoomStorageRepo
             activeWallId = activeWallId,
             furniture = furniture,
             roomPhotoPath = roomPhotoPath,
+            floorPitchDeg = obj.optDouble("floorPitchDeg", 0.0).toFloat(),
             updatedAtMillis = obj.optLong("updatedAtMillis", System.currentTimeMillis())
         )
     }
