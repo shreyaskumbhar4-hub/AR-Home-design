@@ -14,9 +14,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.test.core.app.ApplicationProvider
 import com.example.arhomedecorator.data.BuiltInCatalog
 import com.example.arhomedecorator.data.LocalRoomStorageRepository
+import com.example.arhomedecorator.model.NormalizedPoint
 import com.example.arhomedecorator.ui.DecoratorWorkspace
 import com.example.arhomedecorator.ui.theme.ARHomeDecoratorTheme
 import com.example.arhomedecorator.viewmodel.DecoratorViewModel
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
@@ -65,7 +67,12 @@ class DecoratorUiRobolectricTest {
                     onMoveEraser = vm::appendEraserPoint,
                     onEndEraser = vm::endEraserStroke,
                     onAddManualCorner = vm::addManualCorner,
+                    onUndoLastManualCorner = vm::undoLastManualCorner,
+                    onFinishManualWall = vm::finishManualWall,
                     onClearManualCorners = vm::clearManualWallCorners,
+                    onSelectWall = vm::selectWall,
+                    onAddWall = vm::addWall,
+                    onDeleteWall = vm::deleteWall,
                     onSelectCategory = vm::selectCatalogCategory,
                     onPlaceFurniture = { vm.placeFurniture(it) },
                     onSelectFurniture = vm::selectFurniture,
@@ -91,7 +98,9 @@ class DecoratorUiRobolectricTest {
                     onDismissCloudNotice = { vm.setCloudNoticeVisible(false) },
                     onOpenPrivacyPolicy = { vm.setPrivacyPolicyVisible(true) },
                     onDismissPrivacyPolicy = { vm.setPrivacyPolicyVisible(false) },
-                    onDismissStatusBanner = vm::clearStatusBanner
+                    onDismissStatusBanner = vm::clearStatusBanner,
+                    onResetAllChanges = vm::resetAllChanges,
+                    onToggleUpperPanel = vm::toggleUpperPanel
                 )
             }
         }
@@ -186,5 +195,97 @@ class DecoratorUiRobolectricTest {
         assertNull(vm.uiState.value.activeRoom.roomPhotoPath)
         composeRule.onNodeWithTag("clear_room_photo_button").assertDoesNotExist()
         composeRule.onNodeWithTag("switch_live_ar_button").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun cuj_multiPointPolygonAndMultipleWalls() {
+        val vm = launchWorkspace(arSupported = false, hasPermission = false)
+        composeRule.onNodeWithTag("open_studio_button").performClick()
+        composeRule.waitForIdle()
+
+        // Switch to Walls tool and outline a 6-point shape then undo 1 point to apply 5-point shape
+        composeRule.onNodeWithTag("tool_manual_wall").performClick()
+        composeRule.waitForIdle()
+
+        listOf(
+            NormalizedPoint(0.10f, 0.20f),
+            NormalizedPoint(0.45f, 0.20f),
+            NormalizedPoint(0.45f, 0.45f),
+            NormalizedPoint(0.65f, 0.45f),
+            NormalizedPoint(0.65f, 0.70f),
+            NormalizedPoint(0.10f, 0.70f)
+        ).forEach { vm.addManualCorner(it) }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("undo_wall_point_button").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertEquals(5, vm.uiState.value.pendingManualCorners.size)
+
+        composeRule.onNodeWithTag("finish_wall_polygon_button").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertEquals(5, vm.uiState.value.activeRoom.walls[0].manualCorners.size)
+
+        // Add a second wall and select/delete it
+        composeRule.onNodeWithTag("add_wall_button").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertEquals(2, vm.uiState.value.activeRoom.walls.size)
+        composeRule.onNodeWithTag("wall_selector_1").performScrollTo().assertIsDisplayed()
+
+        // Switch back to Wall 1 via chip
+        composeRule.onNodeWithTag("wall_selector_0").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertEquals("wall_1", vm.uiState.value.activeRoom.activeWallId)
+
+        // Select Wall 2 again, open Walls tray, and delete it
+        composeRule.onNodeWithTag("wall_selector_1").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("tool_manual_wall").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("delete_wall_button").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertEquals(1, vm.uiState.value.activeRoom.walls.size)
+    }
+
+    @Test
+    fun cuj_separateWallColorsResetAllAndToggleUpperPanel() {
+        val vm = launchWorkspace(arSupported = false, hasPermission = false)
+        composeRule.onNodeWithTag("open_studio_button").performClick()
+        composeRule.waitForIdle()
+
+        // Add Wall 2 while on Colour tool and paint Wall 2 and Wall 1 separate colors
+        composeRule.onNodeWithTag("add_wall_button").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertEquals(2, vm.uiState.value.activeRoom.walls.size)
+
+        composeRule.onNodeWithTag("paint_swatch_2").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("wall_selector_0").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("paint_swatch_1").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertEquals(0xFFC85A32L, vm.uiState.value.activeRoom.walls[0].colorArgb)
+        assertEquals(0xFF4A6B5DL, vm.uiState.value.activeRoom.walls[1].colorArgb)
+
+        // Reset all changes restores single default wall, and Undo brings both back
+        composeRule.onNodeWithTag("reset_all_button").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertEquals(1, vm.uiState.value.activeRoom.walls.size)
+        assertEquals(0xFFE6DDD0L, vm.uiState.value.activeRoom.wall.colorArgb)
+
+        composeRule.onNodeWithTag("undo_button").performClick()
+        composeRule.waitForIdle()
+        assertEquals(2, vm.uiState.value.activeRoom.walls.size)
+
+        // Hide upper panel with arrow -> rooms_button disappears, arrow remains visible
+        composeRule.onNodeWithTag("rooms_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("toggle_upper_panel_button").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("rooms_button").assertDoesNotExist()
+        composeRule.onNodeWithTag("toggle_upper_panel_button").assertIsDisplayed()
+
+        // Press arrow again -> upper panel comes back
+        composeRule.onNodeWithTag("toggle_upper_panel_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("rooms_button").assertIsDisplayed()
     }
 }

@@ -266,7 +266,43 @@ object WallPatternGenerator {
     }
 
     /**
-     * Renders the wall finish (solid colour, tiled pattern, or imported image) with eraser strokes
+     * Renders all room walls (solid colour, tiled pattern, or imported image) with isolated
+     * per-wall eraser masks strictly inside each wall's polygon into a transparent ARGB bitmap.
+     */
+    fun renderWallsOverlayBitmap(
+        walls: List<WallSurfaceConfig>,
+        width: Int,
+        height: Int,
+        defaultCorners: List<NormalizedPoint>?,
+        lightIntensity: Float = 1f
+    ): Bitmap {
+        val w = width.coerceAtLeast(32)
+        val h = height.coerceAtLeast(32)
+        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bmp)
+
+        walls.forEachIndexed { idx, wall ->
+            val corners = when {
+                wall.manualCorners.size >= 3 -> wall.manualCorners
+                idx == 0 && defaultCorners != null && defaultCorners.size >= 3 -> defaultCorners
+                else -> null
+            }
+            if (corners != null) {
+                drawSingleWallOnCanvas(
+                    canvas = canvas,
+                    wall = wall,
+                    w = w,
+                    h = h,
+                    wallCorners = corners,
+                    lightIntensity = lightIntensity
+                )
+            }
+        }
+        return bmp
+    }
+
+    /**
+     * Renders a single wall finish (solid colour, tiled pattern, or imported image) with eraser strokes
      * masked strictly inside the wall polygon into a transparent ARGB bitmap of [width] x [height].
      */
     fun renderWallOverlayBitmap(
@@ -280,7 +316,18 @@ object WallPatternGenerator {
         val h = height.coerceAtLeast(32)
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
+        drawSingleWallOnCanvas(canvas, wall, w, h, wallCorners, lightIntensity)
+        return bmp
+    }
 
+    private fun drawSingleWallOnCanvas(
+        canvas: Canvas,
+        wall: WallSurfaceConfig,
+        w: Int,
+        h: Int,
+        wallCorners: List<NormalizedPoint>,
+        lightIntensity: Float
+    ) {
         val poly = Path()
         if (wallCorners.size >= 3) {
             wallCorners.forEachIndexed { idx, pt ->
@@ -357,7 +404,6 @@ object WallPatternGenerator {
         }
 
         canvas.restoreToCount(layerId)
-        return bmp
     }
 
     private fun applyLightToColor(argb: Int, lightIntensity: Float): Int {

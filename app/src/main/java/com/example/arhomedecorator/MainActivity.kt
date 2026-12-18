@@ -206,7 +206,12 @@ class MainActivity : ComponentActivity() {
                     onMoveEraser = viewModel::appendEraserPoint,
                     onEndEraser = viewModel::endEraserStroke,
                     onAddManualCorner = viewModel::addManualCorner,
+                    onUndoLastManualCorner = viewModel::undoLastManualCorner,
+                    onFinishManualWall = viewModel::finishManualWall,
                     onClearManualCorners = viewModel::clearManualWallCorners,
+                    onSelectWall = viewModel::selectWall,
+                    onAddWall = viewModel::addWall,
+                    onDeleteWall = viewModel::deleteWall,
                     onSelectCategory = viewModel::selectCatalogCategory,
                     onPlaceFurniture = { item -> viewModel.placeFurniture(item) },
                     onSelectFurniture = viewModel::selectFurniture,
@@ -257,7 +262,9 @@ class MainActivity : ComponentActivity() {
                     onDismissCloudNotice = { viewModel.setCloudNoticeVisible(false) },
                     onOpenPrivacyPolicy = { viewModel.setPrivacyPolicyVisible(true) },
                     onDismissPrivacyPolicy = { viewModel.setPrivacyPolicyVisible(false) },
-                    onDismissStatusBanner = viewModel::clearStatusBanner
+                    onDismissStatusBanner = viewModel::clearStatusBanner,
+                    onResetAllChanges = viewModel::resetAllChanges,
+                    onToggleUpperPanel = viewModel::toggleUpperPanel
                 )
             }
         }

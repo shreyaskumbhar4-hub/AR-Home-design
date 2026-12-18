@@ -167,36 +167,11 @@ class LocalRoomStorageRepository(private val context: Context) : RoomStorageRepo
     private fun serializeRoom(room: RoomDesign): JSONObject = JSONObject().apply {
         put("id", room.id)
         put("name", room.name)
+        put("activeWallId", room.activeWallId)
         room.roomPhotoPath?.let { put("roomPhotoPath", it) }
         put("updatedAtMillis", room.updatedAtMillis)
-        put("wall", JSONObject().apply {
-            put("colorArgb", room.wall.colorArgb)
-            put("opacity", room.wall.opacity.toDouble())
-            room.wall.patternId?.let { put("patternId", it) }
-            room.wall.customImagePath?.let { put("customImagePath", it) }
-            put("manualCorners", JSONArray().apply {
-                room.wall.manualCorners.forEach { pt ->
-                    put(JSONObject().apply {
-                        put("x", pt.x.toDouble())
-                        put("y", pt.y.toDouble())
-                    })
-                }
-            })
-            put("eraserStrokes", JSONArray().apply {
-                room.wall.eraserStrokes.forEach { stroke ->
-                    put(JSONObject().apply {
-                        put("brushRadiusNorm", stroke.brushRadiusNorm.toDouble())
-                        put("points", JSONArray().apply {
-                            stroke.points.forEach { pt ->
-                                put(JSONObject().apply {
-                                    put("x", pt.x.toDouble())
-                                    put("y", pt.y.toDouble())
-                                })
-                            }
-                        })
-                    })
-                }
-            })
+        put("walls", JSONArray().apply {
+            room.walls.forEach { put(serializeWall(it)) }
         })
         put("furniture", JSONArray().apply {
             room.furniture.forEach { item ->
@@ -227,44 +202,21 @@ class LocalRoomStorageRepository(private val context: Context) : RoomStorageRepo
         val name = obj.optString("name")
         if (id.isBlank() || name.isBlank()) return null
 
-        val wallObj = obj.optJSONObject("wall") ?: JSONObject()
-        val corners = mutableListOf<NormalizedPoint>()
-        val cornersArr = wallObj.optJSONArray("manualCorners")
-        if (cornersArr != null) {
-            for (i in 0 until cornersArr.length()) {
-                val c = cornersArr.getJSONObject(i)
-                corners.add(NormalizedPoint(c.getDouble("x").toFloat(), c.getDouble("y").toFloat()))
-            }
-        }
-        val strokes = mutableListOf<EraserStroke>()
-        val strokesArr = wallObj.optJSONArray("eraserStrokes")
-        if (strokesArr != null) {
-            for (i in 0 until strokesArr.length()) {
-                val s = strokesArr.getJSONObject(i)
-                val pts = mutableListOf<NormalizedPoint>()
-                val ptsArr = s.optJSONArray("points")
-                if (ptsArr != null) {
-                    for (j in 0 until ptsArr.length()) {
-                        val p = ptsArr.getJSONObject(j)
-                        pts.add(NormalizedPoint(p.getDouble("x").toFloat(), p.getDouble("y").toFloat()))
-                    }
+        val wallsArr = obj.optJSONArray("walls")
+        val parsedWalls = buildList {
+            if (wallsArr != null) {
+                for (i in 0 until wallsArr.length()) {
+                    val wObj = wallsArr.optJSONObject(i) ?: continue
+                    add(parseWall(wObj, defaultId = "wall_${i + 1}", defaultName = "Wall ${i + 1}"))
                 }
-                strokes.add(
-                    EraserStroke(
-                        points = pts,
-                        brushRadiusNorm = s.optDouble("brushRadiusNorm", 0.045).toFloat()
-                    )
-                )
+            } else {
+                val legacyWall = obj.optJSONObject("wall") ?: JSONObject()
+                add(parseWall(legacyWall, defaultId = "wall_1", defaultName = "Wall 1"))
             }
-        }
-        val wall = WallSurfaceConfig(
-            colorArgb = wallObj.optLong("colorArgb", 0xFFE6DDD0L),
-            opacity = wallObj.optDouble("opacity", 0.72).toFloat(),
-            patternId = if (wallObj.has("patternId")) wallObj.optString("patternId") else null,
-            customImagePath = if (wallObj.has("customImagePath")) wallObj.optString("customImagePath") else null,
-            manualCorners = corners,
-            eraserStrokes = strokes
-        )
+        }.ifEmpty { listOf(WallSurfaceConfig()) }
+        val activeWallId = obj.optString("activeWallId", "").takeIf { candidate ->
+            parsedWalls.any { it.id == candidate }
+        } ?: parsedWalls.first().id
 
         val furniture = mutableListOf<PlacedFurniture>()
         val furnArr = obj.optJSONArray("furniture")
@@ -301,10 +253,85 @@ class LocalRoomStorageRepository(private val context: Context) : RoomStorageRepo
         return RoomDesign(
             id = id,
             name = name,
-            wall = wall,
+            walls = parsedWalls,
+            activeWallId = activeWallId,
             furniture = furniture,
             roomPhotoPath = roomPhotoPath,
             updatedAtMillis = obj.optLong("updatedAtMillis", System.currentTimeMillis())
+        )
+    }
+
+    private fun serializeWall(wall: WallSurfaceConfig): JSONObject = JSONObject().apply {
+        put("id", wall.id)
+        put("name", wall.name)
+        put("colorArgb", wall.colorArgb)
+        put("opacity", wall.opacity.toDouble())
+        wall.patternId?.let { put("patternId", it) }
+        wall.customImagePath?.let { put("customImagePath", it) }
+        put("manualCorners", JSONArray().apply {
+            wall.manualCorners.forEach { pt ->
+                put(JSONObject().apply {
+                    put("x", pt.x.toDouble())
+                    put("y", pt.y.toDouble())
+                })
+            }
+        })
+        put("eraserStrokes", JSONArray().apply {
+            wall.eraserStrokes.forEach { stroke ->
+                put(JSONObject().apply {
+                    put("brushRadiusNorm", stroke.brushRadiusNorm.toDouble())
+                    put("points", JSONArray().apply {
+                        stroke.points.forEach { pt ->
+                            put(JSONObject().apply {
+                                put("x", pt.x.toDouble())
+                                put("y", pt.y.toDouble())
+                            })
+                        }
+                    })
+                })
+            }
+        })
+    }
+
+    private fun parseWall(wallObj: JSONObject, defaultId: String, defaultName: String): WallSurfaceConfig {
+        val corners = mutableListOf<NormalizedPoint>()
+        val cornersArr = wallObj.optJSONArray("manualCorners")
+        if (cornersArr != null) {
+            for (i in 0 until cornersArr.length()) {
+                val c = cornersArr.getJSONObject(i)
+                corners.add(NormalizedPoint(c.getDouble("x").toFloat(), c.getDouble("y").toFloat()))
+            }
+        }
+        val strokes = mutableListOf<EraserStroke>()
+        val strokesArr = wallObj.optJSONArray("eraserStrokes")
+        if (strokesArr != null) {
+            for (i in 0 until strokesArr.length()) {
+                val s = strokesArr.getJSONObject(i)
+                val pts = mutableListOf<NormalizedPoint>()
+                val ptsArr = s.optJSONArray("points")
+                if (ptsArr != null) {
+                    for (j in 0 until ptsArr.length()) {
+                        val p = ptsArr.getJSONObject(j)
+                        pts.add(NormalizedPoint(p.getDouble("x").toFloat(), p.getDouble("y").toFloat()))
+                    }
+                }
+                strokes.add(
+                    EraserStroke(
+                        points = pts,
+                        brushRadiusNorm = s.optDouble("brushRadiusNorm", 0.045).toFloat()
+                    )
+                )
+            }
+        }
+        return WallSurfaceConfig(
+            id = wallObj.optString("id").takeIf { it.isNotBlank() } ?: defaultId,
+            name = wallObj.optString("name").takeIf { it.isNotBlank() } ?: defaultName,
+            colorArgb = wallObj.optLong("colorArgb", 0xFFE6DDD0L),
+            opacity = wallObj.optDouble("opacity", 0.72).toFloat(),
+            patternId = if (wallObj.has("patternId") && !wallObj.isNull("patternId")) wallObj.optString("patternId") else null,
+            customImagePath = if (wallObj.has("customImagePath") && !wallObj.isNull("customImagePath")) wallObj.optString("customImagePath") else null,
+            manualCorners = corners,
+            eraserStrokes = strokes
         )
     }
 }

@@ -6,7 +6,7 @@ enum class RoomToolMode(val label: String) {
     WALL_PAINT("Colour"),
     WALL_PATTERN("Pattern"),
     ERASER("Eraser"),
-    MANUAL_WALL("4-Corner"),
+    MANUAL_WALL("Walls"),
     FURNITURE("Furniture"),
     LIGHTING("Light")
 }
@@ -110,6 +110,8 @@ data class PlacedFurniture(
 }
 
 data class WallSurfaceConfig(
+    val id: String = "wall_1",
+    val name: String = "Wall 1",
     val colorArgb: Long = 0xFFE6DDD0L,
     val opacity: Float = 0.72f,
     val patternId: String? = null,
@@ -121,14 +123,22 @@ data class WallSurfaceConfig(
 data class RoomDesign(
     val id: String,
     val name: String,
-    val wall: WallSurfaceConfig = WallSurfaceConfig(),
+    val walls: List<WallSurfaceConfig> = listOf(WallSurfaceConfig()),
+    val activeWallId: String = walls.firstOrNull()?.id ?: "wall_1",
     val furniture: List<PlacedFurniture> = emptyList(),
     val roomPhotoPath: String? = null,
     val updatedAtMillis: Long = System.currentTimeMillis()
-)
+) {
+    val activeWall: WallSurfaceConfig
+        get() = walls.firstOrNull { it.id == activeWallId } ?: walls.first()
+
+    val wall: WallSurfaceConfig
+        get() = activeWall
+}
 
 data class RoomDesignSnapshot(
-    val wall: WallSurfaceConfig,
+    val walls: List<WallSurfaceConfig>,
+    val activeWallId: String,
     val furniture: List<PlacedFurniture>
 )
 
@@ -166,6 +176,7 @@ data class DecoratorUiState(
     val catalogItems: List<FurnitureCatalogItem> = emptyList(),
     val builtInPatterns: List<WallPatternSpec> = emptyList(),
     val isOffline: Boolean = false,
+    val isUpperPanelHidden: Boolean = false,
     val showCloudNoticeDialog: Boolean = false,
     val showPrivacyPolicyDialog: Boolean = false,
     val showRoomsSheet: Boolean = false

@@ -312,9 +312,9 @@ private class ArRenderer(
             }
 
             val renderState = stateRef.get()
-            // Render wall colour/pattern/eraser on detected vertical planes OR manual 4-corner quad
-            furnitureRenderer.drawWallOverlay(
-                wall = renderState.room.wall,
+            // Render wall colours/patterns/erasers on all outlined walls or detected vertical planes
+            furnitureRenderer.drawWallsOverlay(
+                walls = renderState.room.walls,
                 wallDetected = wallPlanes.isNotEmpty(),
                 lightIntensity = pixelIntensity
             )

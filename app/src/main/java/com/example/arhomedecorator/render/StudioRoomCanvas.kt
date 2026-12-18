@@ -86,6 +86,7 @@ fun RoomInteractiveOverlay(
     onBeginEraser: (NormalizedPoint) -> Unit,
     onMoveEraser: (NormalizedPoint) -> Unit,
     onEndEraser: () -> Unit,
+    onSelectWall: (String) -> Unit = {},
     onSelectFurniture: (String?) -> Unit,
     onBeginFurnitureTransform: () -> Unit,
     onMoveFurniture: (String, Float, Float) -> Unit,
@@ -115,7 +116,21 @@ fun RoomInteractiveOverlay(
                         val nx = offset.x / size.width.toFloat()
                         val ny = offset.y / size.height.toFloat()
                         val hit = findHitFurniture(currentRoom.furniture, nx, ny)
-                        onSelectFurniture(hit?.instanceId)
+                        if (hit != null) {
+                            onSelectFurniture(hit.instanceId)
+                        } else {
+                            onSelectFurniture(null)
+                            if (currentRoom.walls.size > 1) {
+                                val defaultQuad = if (!currentRoom.roomPhotoPath.isNullOrBlank()) {
+                                    DefaultPhotoWallQuad
+                                } else {
+                                    DefaultStudioWallQuad
+                                }
+                                findHitWall(currentRoom.walls, nx, ny, defaultQuad)?.let { tappedWall ->
+                                    onSelectWall(tappedWall.id)
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -234,16 +249,17 @@ fun RoomInteractiveOverlay(
             }
         }
         val hasRoomPhoto = roomPhotoBitmap != null
-        val wallCorners = if (room.wall.manualCorners.size == 4) {
-            room.wall.manualCorners
-        } else if (hasRoomPhoto) {
-            DefaultPhotoWallQuad
+        val defaultQuad = if (hasRoomPhoto) DefaultPhotoWallQuad else DefaultStudioWallQuad
+        val activeWallCorners = if (room.activeWall.manualCorners.size >= 3) {
+            room.activeWall.manualCorners
+        } else if (room.walls.indexOfFirst { it.id == room.activeWall.id } <= 0) {
+            defaultQuad
         } else {
-            DefaultStudioWallQuad
+            emptyList()
         }
 
         val wallOverlayBitmap = remember(
-            room.wall,
+            room.walls,
             room.roomPhotoPath,
             hasRoomPhoto,
             ambientLightIntensity,
@@ -255,11 +271,11 @@ fun RoomInteractiveOverlay(
             else {
                 val bmpW = widthPx.toInt().coerceIn(240, 720)
                 val bmpH = heightPx.toInt().coerceIn(240, 1280)
-                WallPatternGenerator.renderWallOverlayBitmap(
-                    wall = room.wall,
+                WallPatternGenerator.renderWallsOverlayBitmap(
+                    walls = room.walls,
                     width = bmpW,
                     height = bmpH,
-                    wallCorners = wallCorners,
+                    defaultCorners = defaultQuad,
                     lightIntensity = ambientLightIntensity
                 ).asImageBitmap()
             }
@@ -279,7 +295,7 @@ fun RoomInteractiveOverlay(
                     )
                 }
                 if (roomPhotoBitmap == null) {
-                    drawStudioRoomTrim(corners = wallCorners)
+                    drawStudioRoomTrim(corners = defaultQuad)
                 }
                 room.furniture.forEach { item ->
                     drawStudioFurniture(
@@ -305,11 +321,15 @@ fun RoomInteractiveOverlay(
                 }
             }
 
-            // Draw 4-corner manual wall outline pins & lines when editing or active
+            // Draw N-point manual wall outline pins & preview polygon when editing or active
             if (selectedTool == RoomToolMode.MANUAL_WALL || pendingManualCorners.isNotEmpty()) {
                 drawPendingManualCorners(pendingManualCorners)
-            } else if ((room.wall.manualCorners.size == 4 || hasRoomPhoto) && selectedTool == RoomToolMode.ERASER) {
-                drawCompletedManualOutline(wallCorners)
+            }
+            if (activeWallCorners.size >= 3 &&
+                (selectedTool == RoomToolMode.ERASER ||
+                    (room.walls.size > 1 && selectedTool in listOf(RoomToolMode.WALL_PAINT, RoomToolMode.WALL_PATTERN, RoomToolMode.MANUAL_WALL)))
+            ) {
+                drawCompletedManualOutline(activeWallCorners)
             }
 
             // Draw live finger eraser brush ring
@@ -356,6 +376,42 @@ private fun findHitFurniture(furniture: List<PlacedFurniture>, nx: Float, ny: Fl
         val radius = 0.085f * item.scale.coerceIn(0.6f, 1.5f)
         hypot(item.normX - nx, item.normY - ny) <= radius
     }
+}
+
+private fun findHitWall(
+    walls: List<com.example.arhomedecorator.model.WallSurfaceConfig>,
+    nx: Float,
+    ny: Float,
+    defaultQuad: List<NormalizedPoint>
+): com.example.arhomedecorator.model.WallSurfaceConfig? {
+    for (idx in walls.indices.reversed()) {
+        val w = walls[idx]
+        val poly = when {
+            w.manualCorners.size >= 3 -> w.manualCorners
+            idx == 0 -> defaultQuad
+            else -> emptyList()
+        }
+        if (poly.size >= 3 && isPointInPolygon(nx, ny, poly)) {
+            return w
+        }
+    }
+    return null
+}
+
+private fun isPointInPolygon(px: Float, py: Float, polygon: List<NormalizedPoint>): Boolean {
+    var inside = false
+    var j = polygon.lastIndex
+    for (i in polygon.indices) {
+        val xi = polygon[i].x
+        val yi = polygon[i].y
+        val xj = polygon[j].x
+        val yj = polygon[j].y
+        val intersect = ((yi > py) != (yj > py)) &&
+            (px < (xj - xi) * (py - yi) / ((yj - yi).takeIf { kotlin.math.abs(it) > 1e-6f } ?: 1e-6f) + xi)
+        if (intersect) inside = !inside
+        j = i
+    }
+    return inside
 }
 
 private fun DrawScope.drawStudioRoomBackdrop(lightIntensity: Float) {
@@ -585,16 +641,29 @@ private fun DrawScope.drawPendingManualCorners(points: List<NormalizedPoint>) {
         val y = pt.y * size.height
         if (idx == 0) path.moveTo(x, y) else path.lineTo(x, y)
     }
-    if (points.size >= 3) path.close()
+    if (points.size >= 3) {
+        path.close()
+        drawPath(
+            path = path,
+            color = Color(0x36E07A5F)
+        )
+    }
     drawPath(
         path = path,
         color = Color(0xFFE07A5F),
         style = Stroke(width = 3.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 8f)))
     )
-    points.forEach { pt ->
+    points.forEachIndexed { idx, pt ->
         val center = Offset(pt.x * size.width, pt.y * size.height)
+        if (idx == 0) {
+            drawCircle(Color(0x66E07A5F), radius = 14.dp.toPx(), center = center)
+        }
         drawCircle(Color.White, radius = 9.dp.toPx(), center = center)
-        drawCircle(Color(0xFFC85A32), radius = 6.dp.toPx(), center = center)
+        drawCircle(
+            if (idx == 0) Color(0xFF4A6B5D) else Color(0xFFC85A32),
+            radius = 6.dp.toPx(),
+            center = center
+        )
     }
 }
 
@@ -741,17 +810,13 @@ fun renderStudioRoomToBitmap(
         canvas.drawPath(floorPath, floorPaint)
     }
 
-    // Wall finish + eraser
-    val corners = when {
-        room.wall.manualCorners.size == 4 -> room.wall.manualCorners
-        roomPhoto != null -> DefaultPhotoWallQuad
-        else -> DefaultStudioWallQuad
-    }
-    val wallBmp = WallPatternGenerator.renderWallOverlayBitmap(
-        wall = room.wall,
+    // Wall finishes + erasers for all walls in the room
+    val defaultQuad = if (roomPhoto != null) DefaultPhotoWallQuad else DefaultStudioWallQuad
+    val wallBmp = WallPatternGenerator.renderWallsOverlayBitmap(
+        walls = room.walls,
         width = width,
         height = height,
-        wallCorners = corners,
+        defaultCorners = defaultQuad,
         lightIntensity = ambientLightIntensity
     )
     canvas.drawBitmap(wallBmp, 0f, 0f, null)

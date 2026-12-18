@@ -9,8 +9,11 @@
     <string name="ar_unsupported_title">Live AR unavailable — design with Wall Pic or Studio</string>
     <string name="ar_unsupported_body">This device does not support Google Play Services for AR. Snap a photo of your real wall (or pick one from gallery) to paint, apply patterns, erase edges, and place furniture right on your room.</string>
     <string name="scan_guidance_prompt">Move phone slowly • Turn on room lights</string>
-    <string name="scan_failed_prompt">No wall detected yet. Keep scanning or mark 4 wall corners manually.</string>
-    <string name="photo_mode_guidance">Wall Photo Mode • Tap 4-Corner to outline your wall, or paint &amp; place furniture</string>
+    <string name="scan_failed_prompt">No wall detected yet. Keep scanning or outline wall corners manually.</string>
+    <string name="photo_mode_guidance">Wall Photo Mode • Tap Walls to outline 3+ corners or add another wall</string>
+    <string name="reset_all_changes">Reset All</string>
+    <string name="hide_upper_panel">Hide upper panel</string>
+    <string name="show_upper_panel">Show upper panel</string>
     <string name="offline_banner">Offline mode • Local auto-save active</string>
     <string name="demo_mode_label">Demo Mode (session only)</string>
     <string name="saved_mode_label">Auto-Saved Locally</string>

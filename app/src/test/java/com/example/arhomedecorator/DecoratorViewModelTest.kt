@@ -121,7 +121,7 @@ class DecoratorViewModelTest {
     }
 
     @Test
-    fun `manual four corner fallback collects 4 points and orders clockwise`() {
+    fun `manual four corner fallback collects 4 points and orders clockwise on apply`() {
         val vm = DecoratorViewModel(storage = InMemoryRoomStorage())
         vm.selectTool(RoomToolMode.MANUAL_WALL)
 
@@ -132,12 +132,105 @@ class DecoratorViewModelTest {
         assertEquals(3, vm.uiState.value.pendingManualCorners.size)
 
         vm.addManualCorner(NormalizedPoint(0.8f, 0.2f))
+        assertEquals(4, vm.uiState.value.pendingManualCorners.size)
+
+        vm.finishManualWall()
         assertEquals(0, vm.uiState.value.pendingManualCorners.size)
         val corners = vm.uiState.value.activeRoom.wall.manualCorners
         assertEquals(4, corners.size)
         // First corner should be top-left (0.2, 0.2)
         assertEquals(0.2f, corners[0].x, 0.01f)
         assertEquals(0.2f, corners[0].y, 0.01f)
+    }
+
+    @Test
+    fun `manual polygon supports more than 4 points preserves concave order and supports undo point`() {
+        val vm = DecoratorViewModel(storage = InMemoryRoomStorage())
+        vm.selectTool(RoomToolMode.MANUAL_WALL)
+
+        val lShapeCorners = listOf(
+            NormalizedPoint(0.10f, 0.15f),
+            NormalizedPoint(0.55f, 0.15f),
+            NormalizedPoint(0.55f, 0.40f),
+            NormalizedPoint(0.85f, 0.40f),
+            NormalizedPoint(0.85f, 0.72f),
+            NormalizedPoint(0.10f, 0.72f)
+        )
+        lShapeCorners.forEach { vm.addManualCorner(it) }
+        vm.addManualCorner(NormalizedPoint(0.05f, 0.50f))
+        assertEquals(7, vm.uiState.value.pendingManualCorners.size)
+
+        vm.undoLastManualCorner()
+        assertEquals(6, vm.uiState.value.pendingManualCorners.size)
+
+        vm.finishManualWall()
+        val savedCorners = vm.uiState.value.activeRoom.activeWall.manualCorners
+        assertEquals(6, savedCorners.size)
+        assertEquals(lShapeCorners, savedCorners)
+
+        // Undo reverts to pre-outline corners
+        vm.undo()
+        assertTrue(vm.uiState.value.activeRoom.activeWall.manualCorners.isEmpty())
+    }
+
+    @Test
+    fun `multiple walls maintain independent shapes colors patterns erasers and persist`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val repo1 = LocalRoomStorageRepository(context)
+        val vm1 = DecoratorViewModel(storage = repo1)
+
+        // Configure Wall 1
+        vm1.setWallColor(0xFFC85A32L)
+        vm1.selectWallPattern(BuiltInCatalog.wallPatterns.first().id)
+
+        // Add Wall 2 and outline a 5-point pentagon wall with its own color + eraser
+        vm1.addWall()
+        assertEquals(2, vm1.uiState.value.activeRoom.walls.size)
+        val wall2Id = vm1.uiState.value.activeRoom.activeWallId
+        assertEquals("Wall 2", vm1.uiState.value.activeRoom.activeWall.name)
+
+        val pentagon = listOf(
+            NormalizedPoint(0.50f, 0.12f),
+            NormalizedPoint(0.82f, 0.25f),
+            NormalizedPoint(0.82f, 0.65f),
+            NormalizedPoint(0.50f, 0.72f),
+            NormalizedPoint(0.35f, 0.45f)
+        )
+        pentagon.forEach { vm1.addManualCorner(it) }
+        vm1.finishManualWall()
+        vm1.setWallColor(0xFF3E5F6EL)
+        vm1.beginEraserStroke(NormalizedPoint(0.6f, 0.4f))
+        vm1.appendEraserPoint(NormalizedPoint(0.7f, 0.5f))
+        vm1.endEraserStroke()
+
+        // Switch back to Wall 1 and verify isolation
+        vm1.selectWall("wall_1")
+        assertEquals(0xFFC85A32L, vm1.uiState.value.activeRoom.activeWall.colorArgb)
+        assertEquals(0, vm1.uiState.value.activeRoom.activeWall.eraserStrokes.size)
+
+        // Reopen with fresh repository & ViewModel -> both walls persist
+        val vm2 = DecoratorViewModel(storage = LocalRoomStorageRepository(context))
+        assertEquals(2, vm2.uiState.value.activeRoom.walls.size)
+        val reloadedWall2 = vm2.uiState.value.activeRoom.walls.first { it.id == wall2Id }
+        assertEquals(5, reloadedWall2.manualCorners.size)
+        assertEquals(0xFF3E5F6EL, reloadedWall2.colorArgb)
+        assertEquals(1, reloadedWall2.eraserStrokes.size)
+
+        // Render multi-wall room to snapshot bitmap cleanly
+        val bmp = renderStudioRoomToBitmap(
+            room = vm2.uiState.value.activeRoom,
+            ambientLightIntensity = 0.8f,
+            showScaleCheck = false,
+            width = 320,
+            height = 480
+        )
+        assertEquals(320, bmp.width)
+        bmp.recycle()
+
+        // Deleting Wall 2 leaves Wall 1 intact
+        vm2.deleteWall(wall2Id)
+        assertEquals(1, vm2.uiState.value.activeRoom.walls.size)
+        assertEquals("wall_1", vm2.uiState.value.activeRoom.activeWallId)
     }
 
     @Test
@@ -262,5 +355,41 @@ class DecoratorViewModelTest {
         vm2.exitStudioPreview()
         assertFalse(vm2.uiState.value.useStudioPreview)
         assertEquals(ArTrackingStatus.SCANNING, vm2.uiState.value.arStatus)
+    }
+
+    @Test
+    fun `addWall assigns starter region and edits colors separately plus resetAllChanges and upper panel toggle`() {
+        val vm = DecoratorViewModel(storage = InMemoryRoomStorage())
+        vm.setWallColor(0xFFC85A32L)
+
+        // Add Wall 2 while in Paint tool -> gets starter corners & keeps paint tool active
+        vm.addWall()
+        assertEquals(RoomToolMode.WALL_PAINT, vm.uiState.value.selectedTool)
+        assertEquals(2, vm.uiState.value.activeRoom.walls.size)
+        assertEquals(4, vm.uiState.value.activeRoom.activeWall.manualCorners.size)
+
+        vm.setWallColor(0xFF4A6B5DL)
+        assertEquals(0xFF4A6B5DL, vm.uiState.value.activeRoom.walls[1].colorArgb)
+        assertEquals(0xFFC85A32L, vm.uiState.value.activeRoom.walls[0].colorArgb)
+
+        // Place furniture then Reset All Changes -> preserves room name & photo, resets walls & furniture
+        vm.placeFurniture(BuiltInCatalog.defaultFurniture.first())
+        vm.resetAllChanges()
+        assertEquals(1, vm.uiState.value.activeRoom.walls.size)
+        assertEquals(0xFFE6DDD0L, vm.uiState.value.activeRoom.wall.colorArgb)
+        assertTrue(vm.uiState.value.activeRoom.furniture.isEmpty())
+
+        // Undo restores the 2 colored walls & placed furniture
+        vm.undo()
+        assertEquals(2, vm.uiState.value.activeRoom.walls.size)
+        assertEquals(0xFF4A6B5DL, vm.uiState.value.activeRoom.walls[1].colorArgb)
+        assertEquals(1, vm.uiState.value.activeRoom.furniture.size)
+
+        // Toggle upper panel visibility
+        assertFalse(vm.uiState.value.isUpperPanelHidden)
+        vm.toggleUpperPanel()
+        assertTrue(vm.uiState.value.isUpperPanelHidden)
+        vm.toggleUpperPanel()
+        assertFalse(vm.uiState.value.isUpperPanelHidden)
     }
 }

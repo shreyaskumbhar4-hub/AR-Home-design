@@ -47,7 +47,14 @@ class FurnitureGlRenderer {
             0f, 1f
         )
     )
-    private val wallPosBuffer = floatBuffer(FloatArray(8))
+    private val wallPosBuffer = floatBuffer(
+        floatArrayOf(
+            -1f, 1f,
+            1f, 1f,
+            1f, -1f,
+            -1f, -1f
+        )
+    )
 
     fun initGl() {
         meshProgram = linkProgram(MESH_VERTEX_SHADER, MESH_FRAGMENT_SHADER)
@@ -74,55 +81,42 @@ class FurnitureGlRenderer {
         GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
     }
 
-    fun drawWallOverlay(
-        wall: WallSurfaceConfig,
+    fun drawWallsOverlay(
+        walls: List<WallSurfaceConfig>,
         wallDetected: Boolean,
         lightIntensity: Float
     ) {
-        val corners = when {
-            wall.manualCorners.size == 4 -> wall.manualCorners
-            wallDetected -> DEFAULT_DETECTED_WALL_QUAD
-            else -> return
-        }
+        val hasOutlinedWall = walls.any { it.manualCorners.size >= 3 }
+        if (!hasOutlinedWall && !wallDetected) return
 
         val wallKey = buildString {
-            append(wall.colorArgb).append('|')
-            append(wall.opacity).append('|')
-            append(wall.patternId).append('|')
-            append(wall.customImagePath).append('|')
-            append(wall.eraserStrokes.hashCode()).append('|')
+            append(wallDetected).append('|')
             append((lightIntensity * 10).toInt()).append('|')
-            append(corners.hashCode())
+            walls.forEach { w ->
+                append(w.id).append(':')
+                append(w.colorArgb).append(':')
+                append(w.opacity).append(':')
+                append(w.patternId).append(':')
+                append(w.customImagePath).append(':')
+                append(w.eraserStrokes.hashCode()).append(':')
+                append(w.manualCorners.hashCode()).append(';')
+            }
         }
 
         if (wallKey != lastWallKey) {
             lastWallKey = wallKey
             lastWallBitmap?.recycle()
-            lastWallBitmap = WallPatternGenerator.renderWallOverlayBitmap(
-                wall = wall,
-                width = 512,
-                height = 512,
-                wallCorners = listOf(
-                    NormalizedPoint(0f, 0f),
-                    NormalizedPoint(1f, 0f),
-                    NormalizedPoint(1f, 1f),
-                    NormalizedPoint(0f, 1f)
-                ),
+            lastWallBitmap = WallPatternGenerator.renderWallsOverlayBitmap(
+                walls = walls,
+                width = 768,
+                height = 768,
+                defaultCorners = if (wallDetected) DEFAULT_DETECTED_WALL_QUAD else null,
                 lightIntensity = lightIntensity
             )
             GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, wallTextureId)
             GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, lastWallBitmap, 0)
         }
 
-        // Convert normalized screen coordinates (0..1) into OpenGL NDC (-1..1)
-        val ndc = FloatArray(8)
-        for (i in 0 until 4) {
-            val pt = corners[i]
-            ndc[i * 2] = pt.x * 2f - 1f
-            ndc[i * 2 + 1] = 1f - pt.y * 2f
-        }
-        wallPosBuffer.clear()
-        wallPosBuffer.put(ndc)
         wallPosBuffer.position(0)
 
         GLES20.glEnable(GLES20.GL_BLEND)

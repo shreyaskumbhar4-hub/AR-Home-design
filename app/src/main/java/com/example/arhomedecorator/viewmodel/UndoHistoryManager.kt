@@ -16,10 +16,13 @@ class UndoHistoryManager(private val maxSteps: Int = MAX_UNDO_STEPS) {
         }
         stack.addLast(
             RoomDesignSnapshot(
-                wall = room.wall.copy(
-                    manualCorners = room.wall.manualCorners.toList(),
-                    eraserStrokes = room.wall.eraserStrokes.map { it.copy(points = it.points.toList()) }
-                ),
+                walls = room.walls.map { w ->
+                    w.copy(
+                        manualCorners = w.manualCorners.toList(),
+                        eraserStrokes = w.eraserStrokes.map { it.copy(points = it.points.toList()) }
+                    )
+                },
+                activeWallId = room.activeWallId,
                 furniture = room.furniture.toList()
             )
         )

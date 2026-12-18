@@ -151,31 +151,27 @@ class DecoratorViewModel(
     }
 
     fun setWallColor(colorArgb: Long) {
-        mutateActiveRoom { room ->
-            room.copy(
-                wall = room.wall.copy(
-                    colorArgb = colorArgb,
-                    patternId = null,
-                    customImagePath = null
-                )
+        mutateActiveWall { wall ->
+            wall.copy(
+                colorArgb = colorArgb,
+                patternId = null,
+                customImagePath = null
             )
         }
     }
 
     fun setWallOpacity(opacity: Float) {
         val clamped = opacity.coerceIn(0.15f, 1f)
-        mutateActiveRoom { room ->
-            room.copy(wall = room.wall.copy(opacity = clamped))
+        mutateActiveWall { wall ->
+            wall.copy(opacity = clamped)
         }
     }
 
     fun selectWallPattern(patternId: String?) {
-        mutateActiveRoom { room ->
-            room.copy(
-                wall = room.wall.copy(
-                    patternId = patternId,
-                    customImagePath = null
-                )
+        mutateActiveWall { wall ->
+            wall.copy(
+                patternId = patternId,
+                customImagePath = null
             )
         }
     }
@@ -186,12 +182,10 @@ class DecoratorViewModel(
             _uiState.update { it.copy(statusBanner = "Could not import selected photo.") }
             return
         }
-        mutateActiveRoom { room ->
-            room.copy(
-                wall = room.wall.copy(
-                    customImagePath = copiedPath,
-                    patternId = null
-                )
+        mutateActiveWall { wall ->
+            wall.copy(
+                customImagePath = copiedPath,
+                patternId = null
             )
         }
     }
@@ -265,12 +259,9 @@ class DecoratorViewModel(
         val brush = _uiState.value.eraserBrushSizeNorm
         val newStroke = EraserStroke(points = listOf(clamped), brushRadiusNorm = brush)
         _uiState.update { state ->
-            val updatedRoom = state.activeRoom.copy(
-                wall = state.activeRoom.wall.copy(
-                    eraserStrokes = state.activeRoom.wall.eraserStrokes + newStroke
-                ),
-                updatedAtMillis = System.currentTimeMillis()
-            )
+            val updatedRoom = updateWallInRoom(state.activeRoom) { w ->
+                w.copy(eraserStrokes = w.eraserStrokes + newStroke)
+            }
             state.copy(
                 activeRoom = updatedRoom,
                 canUndo = undoManager.canUndo,
@@ -291,14 +282,13 @@ class DecoratorViewModel(
         pts.add(clamped)
         val brush = _uiState.value.eraserBrushSizeNorm
         _uiState.update { state ->
-            val strokes = state.activeRoom.wall.eraserStrokes
+            val strokes = state.activeRoom.activeWall.eraserStrokes
             if (strokes.isEmpty()) return@update state
             val updatedStrokes = strokes.dropLast(1) + EraserStroke(pts.toList(), brush)
             state.copy(
-                activeRoom = state.activeRoom.copy(
-                    wall = state.activeRoom.wall.copy(eraserStrokes = updatedStrokes),
-                    updatedAtMillis = System.currentTimeMillis()
-                )
+                activeRoom = updateWallInRoom(state.activeRoom) { w ->
+                    w.copy(eraserStrokes = updatedStrokes)
+                }
             )
         }
     }
@@ -310,23 +300,181 @@ class DecoratorViewModel(
     }
 
     fun addManualCorner(point: NormalizedPoint) {
-        val clamped = NormalizedPoint(point.x.coerceIn(0.03f, 0.97f), point.y.coerceIn(0.05f, 0.88f))
+        val clamped = NormalizedPoint(point.x.coerceIn(0.02f, 0.98f), point.y.coerceIn(0.04f, 0.92f))
+        _uiState.update { state ->
+            state.copy(pendingManualCorners = state.pendingManualCorners + clamped)
+        }
+    }
+
+    fun undoLastManualCorner() {
+        _uiState.update { state ->
+            if (state.pendingManualCorners.isEmpty()) state
+            else state.copy(pendingManualCorners = state.pendingManualCorners.dropLast(1))
+        }
+    }
+
+    fun clearPendingManualCorners() {
+        _uiState.update { it.copy(pendingManualCorners = emptyList()) }
+    }
+
+    fun finishManualWall() {
         val currentPending = _uiState.value.pendingManualCorners
-        if (currentPending.size < 3) {
-            _uiState.update { it.copy(pendingManualCorners = currentPending + clamped) }
+        if (currentPending.size < 3) return
+        val finalPolygon = if (currentPending.size == 4) {
+            orderQuadCorners(currentPending)
         } else {
-            val fourCorners = orderQuadCorners(currentPending + clamped)
-            _uiState.update { it.copy(pendingManualCorners = emptyList(), selectedTool = RoomToolMode.WALL_PAINT) }
-            mutateActiveRoom { room ->
-                room.copy(wall = room.wall.copy(manualCorners = fourCorners))
-            }
+            currentPending.toList()
+        }
+        _uiState.update {
+            it.copy(
+                pendingManualCorners = emptyList(),
+                selectedTool = RoomToolMode.WALL_PAINT
+            )
+        }
+        mutateActiveWall { wall ->
+            wall.copy(manualCorners = finalPolygon)
         }
     }
 
     fun clearManualWallCorners() {
         _uiState.update { it.copy(pendingManualCorners = emptyList()) }
-        mutateActiveRoom { room ->
-            room.copy(wall = room.wall.copy(manualCorners = emptyList()))
+        mutateActiveWall { wall ->
+            wall.copy(manualCorners = emptyList())
+        }
+    }
+
+    fun selectWall(wallId: String) {
+        _uiState.update { state ->
+            if (state.activeRoom.walls.none { it.id == wallId }) return@update state
+            val updated = state.activeRoom.copy(
+                activeWallId = wallId,
+                updatedAtMillis = System.currentTimeMillis()
+            )
+            persistIfSavedMode(updated)
+            val updatedSaved = if (state.isDemoMode) state.savedRooms else upsertRoomList(state.savedRooms, updated)
+            state.copy(
+                activeRoom = updated,
+                savedRooms = updatedSaved,
+                pendingManualCorners = emptyList()
+            )
+        }
+    }
+
+    fun addWall() {
+        val room = _uiState.value.activeRoom
+        val nextNum = room.walls.size + 1
+        val accentColors = listOf(0xFFE6DDD0L, 0xFFC85A32L, 0xFF4A6B5DL, 0xFF3E4E59L, 0xFFD9B99BL)
+        val usedColors = room.walls.map { it.colorArgb }.toSet()
+        val chosenColor = accentColors.firstOrNull { it !in usedColors }
+            ?: accentColors[(nextNum - 1) % accentColors.size]
+        val starterCorners = defaultStarterCornersForWallIndex(room.walls.size)
+        val newWall = WallSurfaceConfig(
+            id = "wall_${UUID.randomUUID().toString().take(8)}",
+            name = "Wall $nextNum",
+            colorArgb = chosenColor,
+            opacity = room.activeWall.opacity,
+            manualCorners = starterCorners
+        )
+        val nextTool = if (_uiState.value.selectedTool in listOf(
+                RoomToolMode.WALL_PAINT,
+                RoomToolMode.WALL_PATTERN,
+                RoomToolMode.ERASER,
+                RoomToolMode.MANUAL_WALL
+            )
+        ) {
+            _uiState.value.selectedTool
+        } else {
+            RoomToolMode.WALL_PAINT
+        }
+        _uiState.update {
+            it.copy(
+                pendingManualCorners = emptyList(),
+                selectedTool = nextTool,
+                statusBanner = "${newWall.name} added — pick a separate colour or tap Walls to reshape."
+            )
+        }
+        mutateActiveRoom { current ->
+            current.copy(
+                walls = current.walls + newWall,
+                activeWallId = newWall.id
+            )
+        }
+    }
+
+    private fun defaultStarterCornersForWallIndex(index: Int): List<NormalizedPoint> {
+        return when (index % 4) {
+            1 -> listOf(
+                NormalizedPoint(0.54f, 0.14f),
+                NormalizedPoint(0.91f, 0.14f),
+                NormalizedPoint(0.91f, 0.56f),
+                NormalizedPoint(0.54f, 0.56f)
+            )
+            2 -> listOf(
+                NormalizedPoint(0.09f, 0.14f),
+                NormalizedPoint(0.46f, 0.14f),
+                NormalizedPoint(0.46f, 0.56f),
+                NormalizedPoint(0.09f, 0.56f)
+            )
+            3 -> listOf(
+                NormalizedPoint(0.28f, 0.18f),
+                NormalizedPoint(0.72f, 0.18f),
+                NormalizedPoint(0.72f, 0.52f),
+                NormalizedPoint(0.28f, 0.52f)
+            )
+            else -> listOf(
+                NormalizedPoint(0.20f, 0.22f),
+                NormalizedPoint(0.80f, 0.22f),
+                NormalizedPoint(0.80f, 0.48f),
+                NormalizedPoint(0.20f, 0.48f)
+            )
+        }
+    }
+
+    fun resetAllChanges() {
+        val current = _uiState.value.activeRoom
+        undoManager.record(current)
+        val resetRoom = current.copy(
+            walls = listOf(WallSurfaceConfig()),
+            activeWallId = "wall_1",
+            furniture = emptyList(),
+            updatedAtMillis = System.currentTimeMillis()
+        )
+        _uiState.update { state ->
+            persistIfSavedMode(resetRoom)
+            val updatedSaved = if (state.isDemoMode) state.savedRooms else upsertRoomList(state.savedRooms, resetRoom)
+            state.copy(
+                activeRoom = resetRoom,
+                savedRooms = updatedSaved,
+                selectedFurnitureId = null,
+                pendingManualCorners = emptyList(),
+                ambientLightIntensity = 0.88f,
+                showScaleCheck = false,
+                canUndo = undoManager.canUndo,
+                undoCount = undoManager.size,
+                statusBanner = "All changes reset — tap Undo to restore."
+            )
+        }
+    }
+
+    fun toggleUpperPanel() {
+        _uiState.update { it.copy(isUpperPanelHidden = !it.isUpperPanelHidden) }
+    }
+
+    fun deleteWall(wallId: String) {
+        val room = _uiState.value.activeRoom
+        if (room.walls.size <= 1) {
+            clearManualWallCorners()
+            return
+        }
+        _uiState.update { it.copy(pendingManualCorners = emptyList()) }
+        mutateActiveRoom { current ->
+            val remaining = current.walls.filterNot { it.id == wallId }.ifEmpty { listOf(WallSurfaceConfig()) }
+            val nextActive = if (current.activeWallId == wallId || remaining.none { it.id == current.activeWallId }) {
+                remaining.first().id
+            } else {
+                current.activeWallId
+            }
+            current.copy(walls = remaining, activeWallId = nextActive)
         }
     }
 
@@ -455,7 +603,8 @@ class DecoratorViewModel(
         val snapshot = undoManager.pop() ?: return
         _uiState.update { state ->
             val restored = state.activeRoom.copy(
-                wall = snapshot.wall,
+                walls = snapshot.walls,
+                activeWallId = snapshot.activeWallId,
                 furniture = snapshot.furniture,
                 updatedAtMillis = System.currentTimeMillis()
             )
@@ -511,7 +660,8 @@ class DecoratorViewModel(
         val newRoom = RoomDesign(
             id = "room_${UUID.randomUUID().toString().take(8)}",
             name = cleanName,
-            wall = WallSurfaceConfig(),
+            walls = listOf(WallSurfaceConfig()),
+            activeWallId = "wall_1",
             furniture = emptyList()
         )
         undoManager.clear()
@@ -628,6 +778,24 @@ class DecoratorViewModel(
                 savedRooms = updatedSaved
             )
         }
+    }
+
+    private fun mutateActiveWall(transform: (WallSurfaceConfig) -> WallSurfaceConfig) {
+        mutateActiveRoom { room -> updateWallInRoom(room, transform) }
+    }
+
+    private fun updateWallInRoom(
+        room: RoomDesign,
+        transform: (WallSurfaceConfig) -> WallSurfaceConfig
+    ): RoomDesign {
+        val targetId = room.activeWall.id
+        val updatedWalls = room.walls.map { w ->
+            if (w.id == targetId) transform(w) else w
+        }
+        return room.copy(
+            walls = updatedWalls,
+            updatedAtMillis = System.currentTimeMillis()
+        )
     }
 
     private fun persistIfSavedMode(room: RoomDesign) {

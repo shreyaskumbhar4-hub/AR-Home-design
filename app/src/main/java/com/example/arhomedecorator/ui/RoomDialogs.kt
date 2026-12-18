@@ -366,8 +366,9 @@ fun RoomsManagerDialog(
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(room.name, fontWeight = FontWeight.Medium)
                                     val photoTag = if (!room.roomPhotoPath.isNullOrBlank()) "Wall Photo • " else ""
+                                    val wallTag = if (room.walls.size > 1) "${room.walls.size} walls • " else ""
                                     Text(
-                                        "$photoTag${room.furniture.size} furniture • Local auto-save",
+                                        "$photoTag$wallTag${room.furniture.size} furniture • Local auto-save",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )

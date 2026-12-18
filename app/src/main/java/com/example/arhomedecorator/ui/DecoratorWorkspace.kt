@@ -1,6 +1,10 @@
 package com.example.arhomedecorator.ui
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -44,8 +48,11 @@ import androidx.compose.material.icons.rounded.Chair
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CropFree
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.MeetingRoom
 import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.ViewInAr
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
@@ -108,7 +115,12 @@ fun DecoratorWorkspace(
     onMoveEraser: (NormalizedPoint) -> Unit,
     onEndEraser: () -> Unit,
     onAddManualCorner: (NormalizedPoint) -> Unit,
+    onUndoLastManualCorner: () -> Unit = {},
+    onFinishManualWall: () -> Unit = {},
     onClearManualCorners: () -> Unit,
+    onSelectWall: (String) -> Unit = {},
+    onAddWall: () -> Unit = {},
+    onDeleteWall: (String) -> Unit = {},
     onSelectCategory: (FurnitureCategory) -> Unit,
     onPlaceFurniture: (FurnitureCatalogItem) -> Unit,
     onSelectFurniture: (String?) -> Unit,
@@ -135,6 +147,8 @@ fun DecoratorWorkspace(
     onOpenPrivacyPolicy: () -> Unit,
     onDismissPrivacyPolicy: () -> Unit,
     onDismissStatusBanner: () -> Unit,
+    onResetAllChanges: () -> Unit = {},
+    onToggleUpperPanel: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val showWorkspace = state.useStudioPreview || (state.isArSupported && state.hasCameraPermission)
@@ -158,6 +172,7 @@ fun DecoratorWorkspace(
                 onBeginEraser = onBeginEraser,
                 onMoveEraser = onMoveEraser,
                 onEndEraser = onEndEraser,
+                onSelectWall = onSelectWall,
                 onSelectFurniture = onSelectFurniture,
                 onBeginFurnitureTransform = onBeginFurnitureTransform,
                 onMoveFurniture = onMoveFurniture,
@@ -177,38 +192,59 @@ fun DecoratorWorkspace(
                 modifier = Modifier.fillMaxSize(),
                 verticalArrangement = Arrangement.SpaceBetween
             ) {
-                // Top HUD + Guidance
+                // Collapsible Top HUD + Guidance with persistent arrow handle when hidden
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .windowInsetsPadding(WindowInsets.statusBars)
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    TopHudBar(
-                        roomName = state.activeRoom.name,
-                        isDemoMode = state.isDemoMode,
-                        canUndo = state.canUndo,
-                        undoCount = state.undoCount,
-                        showScaleCheck = state.showScaleCheck,
-                        onOpenRoomsSheet = onOpenRoomsSheet,
-                        onUndo = onUndo,
-                        onToggleScaleCheck = onToggleScaleCheck,
-                        onSnapshotClick = onSnapshotClick,
-                        onOpenInfo = onOpenPrivacyPolicy
-                    )
+                    AnimatedVisibility(
+                        visible = !state.isUpperPanelHidden,
+                        enter = fadeIn() + expandVertically(),
+                        exit = fadeOut() + shrinkVertically()
+                    ) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            TopHudBar(
+                                roomName = state.activeRoom.name,
+                                isDemoMode = state.isDemoMode,
+                                canUndo = state.canUndo,
+                                undoCount = state.undoCount,
+                                showScaleCheck = state.showScaleCheck,
+                                onOpenRoomsSheet = onOpenRoomsSheet,
+                                onUndo = onUndo,
+                                onToggleScaleCheck = onToggleScaleCheck,
+                                onSnapshotClick = onSnapshotClick,
+                                onOpenInfo = onOpenPrivacyPolicy,
+                                onHideUpperPanel = onToggleUpperPanel
+                            )
 
-                    GuidanceStrip(
-                        state = state,
-                        onMarkFourCornersClick = { onSelectTool(RoomToolMode.MANUAL_WALL) },
-                        onClearManualCorners = onClearManualCorners,
-                        onTakeWallPicClick = onTakeWallPicClick,
-                        onPickRoomPhotoClick = onPickRoomPhotoClick,
-                        onClearRoomPhoto = onClearRoomPhoto,
-                        onOpenStudioPreview = onOpenStudioPreview,
-                        onExitStudioPreview = onExitStudioPreview,
-                        onDismissBanner = onDismissStatusBanner
-                    )
+                            GuidanceStrip(
+                                state = state,
+                                onMarkWallCornersClick = { onSelectTool(RoomToolMode.MANUAL_WALL) },
+                                onFinishManualWall = onFinishManualWall,
+                                onClearManualCorners = onClearManualCorners,
+                                onTakeWallPicClick = onTakeWallPicClick,
+                                onPickRoomPhotoClick = onPickRoomPhotoClick,
+                                onClearRoomPhoto = onClearRoomPhoto,
+                                onOpenStudioPreview = onOpenStudioPreview,
+                                onExitStudioPreview = onExitStudioPreview,
+                                onResetAllChanges = onResetAllChanges,
+                                onDismissBanner = onDismissStatusBanner
+                            )
+                        }
+                    }
+
+                    if (state.isUpperPanelHidden) {
+                        UpperPanelArrowHandle(
+                            isHidden = true,
+                            onToggle = onToggleUpperPanel
+                        )
+                    }
                 }
 
                 // Bottom Tool Tray + Navigation Dock
@@ -217,33 +253,33 @@ fun DecoratorWorkspace(
                         .fillMaxWidth()
                         .weight(1f, fill = false)
                         .windowInsetsPadding(WindowInsets.navigationBars)
-                        .padding(horizontal = 10.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.Bottom)
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.Bottom)
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .weight(1f, fill = false)
-                            .verticalScroll(rememberScrollState())
-                    ) {
-                        ToolControlTray(
-                            state = state,
-                            onWallColorSelected = onWallColorSelected,
-                            onWallOpacityChanged = onWallOpacityChanged,
-                            onPatternSelected = onPatternSelected,
-                            onImportWallPhotoClick = onImportWallPhotoClick,
-                            onEraserBrushChanged = onEraserBrushChanged,
-                            onClearManualCorners = onClearManualCorners,
-                            onSelectCategory = onSelectCategory,
-                            onPlaceFurniture = onPlaceFurniture,
-                            onBeginFurnitureTransform = onBeginFurnitureTransform,
-                            onSetFurnitureRotation = onSetFurnitureRotation,
-                            onSetFurnitureScale = onSetFurnitureScale,
-                            onEndFurnitureTransform = onEndFurnitureTransform,
-                            onRemoveSelectedFurniture = onRemoveSelectedFurniture,
-                            onDeselectFurniture = { onSelectFurniture(null) },
-                            onLightIntensityChanged = onLightIntensityChanged
-                        )
-                    }
+                    ToolControlTray(
+                        state = state,
+                        onWallColorSelected = onWallColorSelected,
+                        onWallOpacityChanged = onWallOpacityChanged,
+                        onPatternSelected = onPatternSelected,
+                        onImportWallPhotoClick = onImportWallPhotoClick,
+                        onEraserBrushChanged = onEraserBrushChanged,
+                        onUndoLastManualCorner = onUndoLastManualCorner,
+                        onFinishManualWall = onFinishManualWall,
+                        onClearManualCorners = onClearManualCorners,
+                        onSelectWall = onSelectWall,
+                        onAddWall = onAddWall,
+                        onDeleteWall = onDeleteWall,
+                        onSelectCategory = onSelectCategory,
+                        onPlaceFurniture = onPlaceFurniture,
+                        onBeginFurnitureTransform = onBeginFurnitureTransform,
+                        onSetFurnitureRotation = onSetFurnitureRotation,
+                        onSetFurnitureScale = onSetFurnitureScale,
+                        onEndFurnitureTransform = onEndFurnitureTransform,
+                        onRemoveSelectedFurniture = onRemoveSelectedFurniture,
+                        onDeselectFurniture = { onSelectFurniture(null) },
+                        onLightIntensityChanged = onLightIntensityChanged,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
 
                     BottomToolDock(
                         selectedTool = state.selectedTool,
@@ -309,7 +345,8 @@ private fun TopHudBar(
     onUndo: () -> Unit,
     onToggleScaleCheck: () -> Unit,
     onSnapshotClick: () -> Unit,
-    onOpenInfo: () -> Unit
+    onOpenInfo: () -> Unit,
+    onHideUpperPanel: () -> Unit
 ) {
     Surface(
         shape = RoundedCornerShape(20.dp),
@@ -319,7 +356,7 @@ private fun TopHudBar(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 4.dp),
+                .padding(horizontal = 6.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Surface(
@@ -331,7 +368,7 @@ private fun TopHudBar(
                     .testTag("rooms_button")
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
@@ -353,7 +390,9 @@ private fun TopHudBar(
                         Text(
                             text = if (isDemoMode) "Demo Mode" else "Auto-saved",
                             color = Color(0xFFC8C2B8),
-                            fontSize = 10.sp
+                            fontSize = 10.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -413,6 +452,17 @@ private fun TopHudBar(
                     tint = Color(0xFFFAF7F2)
                 )
             }
+
+            IconButton(
+                onClick = onHideUpperPanel,
+                modifier = Modifier.testTag("toggle_upper_panel_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.KeyboardArrowUp,
+                    contentDescription = stringResource(R.string.hide_upper_panel),
+                    tint = Color(0xFFFAF7F2)
+                )
+            }
         }
     }
 }
@@ -420,13 +470,15 @@ private fun TopHudBar(
 @Composable
 private fun GuidanceStrip(
     state: DecoratorUiState,
-    onMarkFourCornersClick: () -> Unit,
+    onMarkWallCornersClick: () -> Unit,
+    onFinishManualWall: () -> Unit,
     onClearManualCorners: () -> Unit,
     onTakeWallPicClick: () -> Unit,
     onPickRoomPhotoClick: () -> Unit,
     onClearRoomPhoto: () -> Unit,
     onOpenStudioPreview: () -> Unit,
     onExitStudioPreview: () -> Unit,
+    onResetAllChanges: () -> Unit,
     onDismissBanner: () -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -492,26 +544,39 @@ private fun GuidanceStrip(
                     modifier = Modifier.testTag("switch_live_ar_button")
                 )
             }
+            QuickModePill(
+                label = stringResource(R.string.reset_all_changes),
+                contentDesc = stringResource(R.string.reset_all_changes),
+                icon = Icons.Rounded.RestartAlt,
+                highlighted = false,
+                onClick = onResetAllChanges,
+                modifier = Modifier.testTag("reset_all_button")
+            )
         }
 
+        val activeWall = state.activeRoom.activeWall
         val modeMessage: Pair<String, Pair<String, () -> Unit>?>? = when {
             state.statusBanner != null -> state.statusBanner to ("Dismiss" to onDismissBanner)
+            state.selectedTool == RoomToolMode.MANUAL_WALL && state.pendingManualCorners.size >= 3 -> (
+                "${state.pendingManualCorners.size} corners for ${activeWall.name} — tap more or Done" to
+                    ("Done (${state.pendingManualCorners.size})" to onFinishManualWall)
+                )
             state.selectedTool == RoomToolMode.MANUAL_WALL -> (
-                "Tap 4 corners on the wall (${state.pendingManualCorners.size}/4)" to
-                    if (state.activeRoom.wall.manualCorners.isNotEmpty()) ("Reset" to onClearManualCorners) else null
+                "Tap 3+ corners for ${activeWall.name} (${state.pendingManualCorners.size} pts)" to
+                    if (activeWall.manualCorners.isNotEmpty()) ("Reset" to onClearManualCorners) else null
                 )
             state.useStudioPreview && !state.activeRoom.roomPhotoPath.isNullOrBlank() ->
-                stringResource(R.string.photo_mode_guidance) to ("4-Corner" to onMarkFourCornersClick)
+                stringResource(R.string.photo_mode_guidance) to ("Outline" to onMarkWallCornersClick)
             state.useStudioPreview ->
-                "Studio Preview • Light ${(state.ambientLightIntensity * 100).roundToInt()}%" to ("4-Corner" to onMarkFourCornersClick)
+                "Studio Preview • ${activeWall.name} • Light ${(state.ambientLightIntensity * 100).roundToInt()}%" to ("Outline" to onMarkWallCornersClick)
             state.arStatus == ArTrackingStatus.SCANNING ->
-                stringResource(R.string.scan_guidance_prompt) to ("4-Corner" to onMarkFourCornersClick)
+                stringResource(R.string.scan_guidance_prompt) to ("Outline" to onMarkWallCornersClick)
             state.arStatus == ArTrackingStatus.FLOOR_DETECTED ->
-                "Floor ready (${state.detectedFloorCount}). Scan wall or mark 4 corners." to ("4-Corner" to onMarkFourCornersClick)
+                "Floor ready (${state.detectedFloorCount}). Scan wall or outline corners." to ("Outline" to onMarkWallCornersClick)
             state.arStatus == ArTrackingStatus.WALL_AND_FLOOR_DETECTED ->
                 "Wall (${state.detectedWallCount}) & floor (${state.detectedFloorCount}) • Light ${(state.ambientLightIntensity * 100).roundToInt()}%" to null
             state.arStatus == ArTrackingStatus.SCAN_FAILED ->
-                stringResource(R.string.scan_failed_prompt) to ("4-Corner" to onMarkFourCornersClick)
+                stringResource(R.string.scan_failed_prompt) to ("Outline" to onMarkWallCornersClick)
             else -> null
         }
 
@@ -521,6 +586,47 @@ private fun GuidanceStrip(
                 actionLabel = action?.first,
                 onAction = action?.second
             )
+        }
+    }
+}
+
+@Composable
+private fun UpperPanelArrowHandle(
+    isHidden: Boolean,
+    onToggle: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .minimumInteractiveComponentSize()
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onToggle)
+            .testTag("toggle_upper_panel_button"),
+        contentAlignment = Alignment.Center
+    ) {
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = HudTranslucent,
+            tonalElevation = 6.dp
+        ) {
+            Box(
+                modifier = Modifier
+                    .border(
+                        width = 1.dp,
+                        color = if (isHidden) Color(0x99E4835E) else Color(0x38FFFFFF),
+                        shape = RoundedCornerShape(14.dp)
+                    )
+                    .padding(horizontal = 14.dp, vertical = 2.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = if (isHidden) Icons.Rounded.KeyboardArrowDown else Icons.Rounded.KeyboardArrowUp,
+                    contentDescription = stringResource(
+                        if (isHidden) R.string.show_upper_panel else R.string.hide_upper_panel
+                    ),
+                    tint = Color(0xFFFAF7F2),
+                    modifier = Modifier.size(20.dp)
+                )
+            }
         }
     }
 }
@@ -611,7 +717,12 @@ private fun ToolControlTray(
     onPatternSelected: (String?) -> Unit,
     onImportWallPhotoClick: () -> Unit,
     onEraserBrushChanged: (Float) -> Unit,
+    onUndoLastManualCorner: () -> Unit,
+    onFinishManualWall: () -> Unit,
     onClearManualCorners: () -> Unit,
+    onSelectWall: (String) -> Unit,
+    onAddWall: () -> Unit,
+    onDeleteWall: (String) -> Unit,
     onSelectCategory: (FurnitureCategory) -> Unit,
     onPlaceFurniture: (FurnitureCatalogItem) -> Unit,
     onBeginFurnitureTransform: () -> Unit,
@@ -620,19 +731,45 @@ private fun ToolControlTray(
     onEndFurnitureTransform: () -> Unit,
     onRemoveSelectedFurniture: () -> Unit,
     onDeselectFurniture: () -> Unit,
-    onLightIntensityChanged: (Float) -> Unit
+    onLightIntensityChanged: (Float) -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val selectedFurniture = state.activeRoom.furniture.firstOrNull {
         it.instanceId == state.selectedFurnitureId
     }
+    val activeWall = state.activeRoom.activeWall
+    val isWallTool = state.selectedTool in listOf(
+        RoomToolMode.WALL_PAINT,
+        RoomToolMode.WALL_PATTERN,
+        RoomToolMode.ERASER,
+        RoomToolMode.MANUAL_WALL
+    )
 
     Surface(
         shape = RoundedCornerShape(22.dp),
         color = HudTranslucent,
         tonalElevation = 8.dp,
-        modifier = Modifier.fillMaxWidth()
+        modifier = modifier.fillMaxWidth()
     ) {
-        Column(modifier = Modifier.padding(12.dp)) {
+        Column(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            if (isWallTool) {
+                WallSelectorStrip(
+                    walls = state.activeRoom.walls,
+                    activeWallId = activeWall.id,
+                    onSelectWall = onSelectWall,
+                    onAddWall = onAddWall
+                )
+            }
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+            ) {
+
             if (selectedFurniture != null && state.selectedTool == RoomToolMode.FURNITURE) {
                 SelectedFurnitureInspector(
                     item = selectedFurniture,
@@ -647,8 +784,8 @@ private fun ToolControlTray(
                 when (state.selectedTool) {
                     RoomToolMode.WALL_PAINT -> {
                         ColorWheelPicker(
-                            selectedColorArgb = state.activeRoom.wall.colorArgb,
-                            wallOpacity = state.activeRoom.wall.opacity,
+                            selectedColorArgb = activeWall.colorArgb,
+                            wallOpacity = activeWall.opacity,
                             onColorSelected = onWallColorSelected,
                             onOpacityChanged = onWallOpacityChanged
                         )
@@ -656,24 +793,30 @@ private fun ToolControlTray(
                     RoomToolMode.WALL_PATTERN -> {
                         PatternPickerTray(
                             patterns = state.builtInPatterns,
-                            selectedPatternId = state.activeRoom.wall.patternId,
-                            hasCustomImage = state.activeRoom.wall.customImagePath != null,
+                            selectedPatternId = activeWall.patternId,
+                            hasCustomImage = activeWall.customImagePath != null,
                             onPatternSelected = onPatternSelected,
                             onImportWallPhotoClick = onImportWallPhotoClick
                         )
                     }
                     RoomToolMode.ERASER -> {
                         EraserTray(
+                            wallName = activeWall.name,
                             brushRadiusNorm = state.eraserBrushSizeNorm,
-                            strokeCount = state.activeRoom.wall.eraserStrokes.size,
+                            strokeCount = activeWall.eraserStrokes.size,
                             onBrushChanged = onEraserBrushChanged
                         )
                     }
                     RoomToolMode.MANUAL_WALL -> {
                         ManualWallTray(
+                            wallName = activeWall.name,
                             pendingCount = state.pendingManualCorners.size,
-                            hasCustomQuad = state.activeRoom.wall.manualCorners.size == 4,
-                            onResetAuto = onClearManualCorners
+                            savedCornerCount = activeWall.manualCorners.size,
+                            canDeleteWall = state.activeRoom.walls.size > 1,
+                            onUndoPoint = onUndoLastManualCorner,
+                            onFinishPolygon = onFinishManualWall,
+                            onResetAuto = onClearManualCorners,
+                            onDeleteWall = { onDeleteWall(activeWall.id) }
                         )
                     }
                     RoomToolMode.FURNITURE -> {
@@ -693,6 +836,70 @@ private fun ToolControlTray(
                     }
                 }
             }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WallSelectorStrip(
+    walls: List<com.example.arhomedecorator.model.WallSurfaceConfig>,
+    activeWallId: String,
+    onSelectWall: (String) -> Unit,
+    onAddWall: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        walls.forEachIndexed { index, wall ->
+            val selected = wall.id == activeWallId
+            Surface(
+                onClick = { onSelectWall(wall.id) },
+                shape = RoundedCornerShape(12.dp),
+                color = if (selected) MaterialTheme.colorScheme.primary else Color(0x28FFFFFF),
+                modifier = Modifier.testTag("wall_selector_$index")
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(12.dp)
+                            .clip(CircleShape)
+                            .background(Color(wall.colorArgb.toInt()))
+                            .border(1.dp, Color.White.copy(alpha = 0.7f), CircleShape)
+                    )
+                    val ptsSuffix = if (wall.manualCorners.size >= 3) " (${wall.manualCorners.size})" else ""
+                    Text(
+                        text = "${wall.name}$ptsSuffix",
+                        color = Color(0xFFFAF7F2),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+
+        Surface(
+            onClick = onAddWall,
+            shape = RoundedCornerShape(12.dp),
+            color = Color(0x38E4835E),
+            modifier = Modifier.testTag("add_wall_button")
+        ) {
+            Text(
+                text = "+ Add Wall",
+                color = Color(0xFFFAF7F2),
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+            )
         }
     }
 }
@@ -796,6 +1003,7 @@ private fun PatternPickerTray(
 
 @Composable
 private fun EraserTray(
+    wallName: String,
     brushRadiusNorm: Float,
     strokeCount: Int,
     onBrushChanged: (Float) -> Unit
@@ -806,7 +1014,7 @@ private fun EraserTray(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text("Wall Finger Eraser", color = Color(0xFFFAF7F2), style = MaterialTheme.typography.titleMedium)
+            Text("$wallName Finger Eraser", color = Color(0xFFFAF7F2), style = MaterialTheme.typography.titleMedium)
             Text(
                 text = "$strokeCount stroke${if (strokeCount == 1) "" else "s"}",
                 color = Color(0xFFC8C2B8),
@@ -841,33 +1049,80 @@ private fun EraserTray(
 
 @Composable
 private fun ManualWallTray(
+    wallName: String,
     pendingCount: Int,
-    hasCustomQuad: Boolean,
-    onResetAuto: () -> Unit
+    savedCornerCount: Int,
+    canDeleteWall: Boolean,
+    onUndoPoint: () -> Unit,
+    onFinishPolygon: () -> Unit,
+    onResetAuto: () -> Unit,
+    onDeleteWall: () -> Unit
 ) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text("Manual 4-Corner Wall", color = Color(0xFFFAF7F2), style = MaterialTheme.typography.titleMedium)
-            Text(
-                text = if (hasCustomQuad && pendingCount == 0) {
-                    "Custom 4-corner wall active. Tap 4 new points anytime to redraw."
-                } else {
-                    "Tap 4 corners on screen ($pendingCount / 4) when auto wall detection misses."
-                },
-                color = Color(0xFFD5CFC5),
-                style = MaterialTheme.typography.labelSmall
-            )
-        }
-        Spacer(Modifier.width(8.dp))
-        OutlinedButton(
-            onClick = onResetAuto,
-            modifier = Modifier.testTag("reset_manual_wall_button")
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Text("Auto Wall", color = Color(0xFFFAF7F2))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Outline $wallName (${pendingCount} pts)",
+                    color = Color(0xFFFAF7F2),
+                    style = MaterialTheme.typography.titleMedium
+                )
+                Text(
+                    text = when {
+                        pendingCount >= 3 -> "$pendingCount points placed — tap more corners or Apply Wall."
+                        savedCornerCount >= 3 -> "$savedCornerCount-point shape active. Tap 3+ points to redraw."
+                        else -> "Tap 3, 4, or more corners (for L-shapes, arches, or multiple walls)."
+                    },
+                    color = Color(0xFFD5CFC5),
+                    style = MaterialTheme.typography.labelSmall
+                )
+            }
+            if (canDeleteWall) {
+                IconButton(
+                    onClick = onDeleteWall,
+                    modifier = Modifier.testTag("delete_wall_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.DeleteOutline,
+                        contentDescription = "Delete $wallName",
+                        tint = Color(0xFFFF8A75)
+                    )
+                }
+            }
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Button(
+                onClick = onFinishPolygon,
+                enabled = pendingCount >= 3,
+                modifier = Modifier.testTag("finish_wall_polygon_button"),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+            ) {
+                Text(if (pendingCount >= 3) "Apply Wall ($pendingCount)" else "Apply Wall")
+            }
+            OutlinedButton(
+                onClick = onUndoPoint,
+                enabled = pendingCount > 0,
+                modifier = Modifier.testTag("undo_wall_point_button"),
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+            ) {
+                Text("Undo Pt", color = if (pendingCount > 0) Color(0xFFFAF7F2) else Color(0x66FAF7F2))
+            }
+            OutlinedButton(
+                onClick = onResetAuto,
+                modifier = Modifier.testTag("reset_manual_wall_button"),
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+            ) {
+                Text("Reset", color = Color(0xFFFAF7F2))
+            }
         }
     }
 }
