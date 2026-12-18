@@ -1,0 +1,198 @@
+package com.example.arhomedecorator
+
+import android.content.Context
+import android.net.Uri
+import androidx.test.core.app.ApplicationProvider
+import com.example.arhomedecorator.data.BuiltInCatalog
+import com.example.arhomedecorator.data.LocalRoomStorageRepository
+import com.example.arhomedecorator.data.RoomStorageRepository
+import com.example.arhomedecorator.data.StoredWorkspace
+import com.example.arhomedecorator.model.ArTrackingStatus
+import com.example.arhomedecorator.model.NormalizedPoint
+import com.example.arhomedecorator.model.RoomDesign
+import com.example.arhomedecorator.model.RoomToolMode
+import com.example.arhomedecorator.render.FurnitureMeshFactory
+import com.example.arhomedecorator.render.WallPatternGenerator
+import com.example.arhomedecorator.viewmodel.DecoratorViewModel
+import com.example.arhomedecorator.viewmodel.UndoHistoryManager
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36])
+class DecoratorViewModelTest {
+
+    private class InMemoryRoomStorage : RoomStorageRepository {
+        private var rooms = mutableListOf(RoomDesign(id = "living_room", name = "Living Room"))
+        private var activeId = "living_room"
+
+        override fun loadWorkspace(): StoredWorkspace =
+            StoredWorkspace(activeRoomId = activeId, rooms = rooms.toList())
+
+        override fun saveRoom(room: RoomDesign) {
+            val idx = rooms.indexOfFirst { it.id == room.id }
+            if (idx >= 0) rooms[idx] = room else rooms.add(0, room)
+            activeId = room.id
+        }
+
+        override fun setActiveRoomId(roomId: String) {
+            activeId = roomId
+        }
+
+        override fun deleteRoom(roomId: String) {
+            rooms.removeAll { it.id == roomId }
+            if (rooms.isEmpty()) rooms.add(RoomDesign(id = "living_room", name = "Living Room"))
+            activeId = rooms.first().id
+        }
+
+        override fun importWallImage(uri: Uri): String? = null
+    }
+
+    @Test
+    fun `catalog has 15 to 20 items with price ranges and 10 to 20 patterns`() {
+        assertTrue(BuiltInCatalog.defaultFurniture.size in 15..20)
+        assertTrue(BuiltInCatalog.wallPatterns.size in 10..20)
+        BuiltInCatalog.defaultFurniture.forEach { item ->
+            assertTrue(item.priceRange.contains("$"))
+            assertTrue(item.widthCm > 0 && item.heightCm > 0 && item.depthCm > 0)
+            val mesh = FurnitureMeshFactory.buildMesh(
+                kind = item.meshKind,
+                widthM = item.widthCm / 100f,
+                heightM = item.heightCm / 100f,
+                depthM = item.depthCm / 100f,
+                primaryArgb = item.primaryColorArgb,
+                accentArgb = item.accentColorArgb
+            )
+            assertTrue(mesh.vertexCount > 0)
+        }
+        BuiltInCatalog.wallPatterns.forEach { spec ->
+            val tile = WallPatternGenerator.getPatternTile(spec, 64)
+            assertEquals(64, tile.width)
+            assertEquals(64, tile.height)
+        }
+    }
+
+    @Test
+    fun `undo history caps at 25 steps and restores wall, eraser, and furniture state`() {
+        val vm = DecoratorViewModel(storage = InMemoryRoomStorage())
+        val initialColor = vm.uiState.value.activeRoom.wall.colorArgb
+
+        for (i in 1..30) {
+            vm.setWallColor(0xFF000000L + i)
+        }
+        assertTrue(vm.uiState.value.canUndo)
+        assertEquals(UndoHistoryManager.MAX_UNDO_STEPS, vm.uiState.value.undoCount)
+
+        repeat(UndoHistoryManager.MAX_UNDO_STEPS) { vm.undo() }
+        assertFalse(vm.uiState.value.canUndo)
+        assertEquals(0xFF000005L, vm.uiState.value.activeRoom.wall.colorArgb)
+
+        // Verify eraser & furniture undo
+        vm.setWallColor(initialColor)
+        vm.beginEraserStroke(NormalizedPoint(0.2f, 0.2f))
+        vm.appendEraserPoint(NormalizedPoint(0.4f, 0.4f))
+        vm.endEraserStroke()
+        assertEquals(1, vm.uiState.value.activeRoom.wall.eraserStrokes.size)
+
+        val sofa = BuiltInCatalog.defaultFurniture.first()
+        vm.placeFurniture(sofa)
+        assertEquals(1, vm.uiState.value.activeRoom.furniture.size)
+
+        vm.undo()
+        assertEquals(0, vm.uiState.value.activeRoom.furniture.size)
+        vm.undo()
+        assertEquals(0, vm.uiState.value.activeRoom.wall.eraserStrokes.size)
+    }
+
+    @Test
+    fun `manual four corner fallback collects 4 points and orders clockwise`() {
+        val vm = DecoratorViewModel(storage = InMemoryRoomStorage())
+        vm.selectTool(RoomToolMode.MANUAL_WALL)
+
+        // Tap corners in shuffled order
+        vm.addManualCorner(NormalizedPoint(0.8f, 0.6f))
+        vm.addManualCorner(NormalizedPoint(0.2f, 0.2f))
+        vm.addManualCorner(NormalizedPoint(0.2f, 0.6f))
+        assertEquals(3, vm.uiState.value.pendingManualCorners.size)
+
+        vm.addManualCorner(NormalizedPoint(0.8f, 0.2f))
+        assertEquals(0, vm.uiState.value.pendingManualCorners.size)
+        val corners = vm.uiState.value.activeRoom.wall.manualCorners
+        assertEquals(4, corners.size)
+        // First corner should be top-left (0.2, 0.2)
+        assertEquals(0.2f, corners[0].x, 0.01f)
+        assertEquals(0.2f, corners[0].y, 0.01f)
+    }
+
+    @Test
+    fun `scale check computes scaled dimensions and remove plus undo restores item`() {
+        val vm = DecoratorViewModel(storage = InMemoryRoomStorage())
+        val chair = BuiltInCatalog.defaultFurniture[1] // 78x80x82 cm
+        vm.placeFurniture(chair)
+        vm.setSelectedFurnitureScale(1.5f)
+
+        val placed = vm.uiState.value.activeRoom.furniture.first()
+        assertEquals(117, placed.scaledWidthCm)
+        assertEquals(120, placed.scaledHeightCm)
+        assertEquals(123, placed.scaledDepthCm)
+
+        vm.removeSelectedFurniture()
+        assertTrue(vm.uiState.value.activeRoom.furniture.isEmpty())
+        assertNull(vm.uiState.value.selectedFurnitureId)
+
+        vm.undo()
+        assertEquals(1, vm.uiState.value.activeRoom.furniture.size)
+    }
+
+    @Test
+    fun `local storage persists named rooms and reopen restores active room while demo mode stays isolated`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val repo1 = LocalRoomStorageRepository(context)
+        val vm1 = DecoratorViewModel(storage = repo1)
+
+        vm1.createNewRoom("Study")
+        vm1.setWallColor(0xFFC85A32L)
+        vm1.placeFurniture(BuiltInCatalog.defaultFurniture[3])
+        val studyId = vm1.uiState.value.activeRoom.id
+
+        // Simulate reopening app with a fresh Repository + ViewModel
+        val repo2 = LocalRoomStorageRepository(context)
+        val vm2 = DecoratorViewModel(storage = repo2)
+        assertEquals(studyId, vm2.uiState.value.activeRoom.id)
+        assertEquals("Study", vm2.uiState.value.activeRoom.name)
+        assertEquals(0xFFC85A32L, vm2.uiState.value.activeRoom.wall.colorArgb)
+        assertEquals(1, vm2.uiState.value.activeRoom.furniture.size)
+
+        // Demo mode edits must not overwrite Study
+        vm2.setDemoMode(true)
+        assertTrue(vm2.uiState.value.isDemoMode)
+        vm2.setWallColor(0xFF112233L)
+        vm2.setDemoMode(false)
+        assertFalse(vm2.uiState.value.isDemoMode)
+        assertEquals("Study", vm2.uiState.value.activeRoom.name)
+        assertEquals(0xFFC85A32L, vm2.uiState.value.activeRoom.wall.colorArgb)
+    }
+
+    @Test
+    fun `ar tracking updates status and light intensity`() {
+        val vm = DecoratorViewModel(
+            storage = InMemoryRoomStorage(),
+            initialArSupported = true,
+            initialHasCameraPermission = true
+        )
+        assertEquals(ArTrackingStatus.SCANNING, vm.uiState.value.arStatus)
+        vm.onArTrackingUpdated(floorCount = 1, wallCount = 0, lightIntensity = 0.72f)
+        assertEquals(ArTrackingStatus.FLOOR_DETECTED, vm.uiState.value.arStatus)
+        vm.onArTrackingUpdated(floorCount = 1, wallCount = 2, lightIntensity = 0.65f)
+        assertEquals(ArTrackingStatus.WALL_AND_FLOOR_DETECTED, vm.uiState.value.arStatus)
+        assertEquals(0.65f, vm.uiState.value.ambientLightIntensity, 0.01f)
+        assertNotNull(BuiltInCatalog.loadCachedOrDefaultCatalog(ApplicationProvider.getApplicationContext()))
+    }
+}

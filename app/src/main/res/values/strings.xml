@@ -1,0 +1,18 @@
+<resources>
+    <string name="app_name">AR Home Decorator</string>
+    <string name="camera_permission_title">Camera access needed for AR</string>
+    <string name="camera_permission_rationale">AR Home Decorator uses your camera locally to detect floors and walls so you can preview wall paints, patterns, and 3D furniture in your room. Nothing is uploaded without your choice.</string>
+    <string name="allow_camera">Allow Camera</string>
+    <string name="open_studio_preview">Open Studio Preview</string>
+    <string name="ar_unsupported_title">ARCore not available on this device</string>
+    <string name="ar_unsupported_body">This device does not support Google Play Services for AR. You can still design rooms, test wall colors, patterns, eraser, and furniture placement in Interactive Studio Preview.</string>
+    <string name="scan_guidance_prompt">Move phone slowly • Turn on room lights</string>
+    <string name="scan_failed_prompt">No wall detected yet. Keep scanning or mark 4 wall corners manually.</string>
+    <string name="offline_banner">Offline mode • Local auto-save active</string>
+    <string name="demo_mode_label">Demo Mode (session only)</string>
+    <string name="saved_mode_label">Auto-Saved Locally</string>
+    <string name="cloud_notice_title">Cloud Backup &amp; Google Sign-In</string>
+    <string name="cloud_notice_body">Cloud backup, cross-device sync, and Google Sign-In require Firebase to be enabled in project setup. All local features—auto-saved named rooms, wall colors, 12 patterns, gallery wall import, finger eraser, 25-step undo, scale check, and snapshot sharing—work offline on this phone.</string>
+    <string name="privacy_policy_title">Privacy &amp; Data Safety</string>
+    <string name="privacy_policy_body">• Camera &amp; AR: Camera frames are processed on-device by Google ARCore strictly for surface detection and live rendering. No video or photos leave your phone automatically.\n\n• Local Storage: Your named rooms, wall settings, eraser strokes, and furniture layouts are saved privately in app storage on your device.\n\n• Photos &amp; Snapshots: Gallery wall imports use the zero-permission Android Photo Picker. Snapshots are only shared when you tap Snapshot &amp; Share.\n\n• Offline First: All core design tools work without an internet connection.</string>
+</resources>
