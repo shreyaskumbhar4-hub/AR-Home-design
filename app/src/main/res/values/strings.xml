@@ -14,6 +14,8 @@
     <string name="reset_all_changes">Reset All</string>
     <string name="hide_upper_panel">Hide upper panel</string>
     <string name="show_upper_panel">Show upper panel</string>
+    <string name="hide_bottom_panel">Hide bottom panel</string>
+    <string name="show_bottom_panel">Show bottom panel</string>
     <string name="offline_banner">Offline mode • Local auto-save active</string>
     <string name="demo_mode_label">Demo Mode (session only)</string>
     <string name="saved_mode_label">Auto-Saved Locally</string>

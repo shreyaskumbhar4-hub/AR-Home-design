@@ -222,6 +222,8 @@ class MainActivity : ComponentActivity() {
                     },
                     onSetFurnitureRotation = viewModel::setSelectedFurnitureRotation,
                     onSetFurnitureScale = viewModel::setSelectedFurnitureScale,
+                    onSetFurnitureElevation = viewModel::setSelectedFurnitureElevation,
+                    onSetFurnitureTilt = viewModel::setSelectedFurnitureTilt,
                     onEndFurnitureTransform = viewModel::endFurnitureTransform,
                     onRemoveSelectedFurniture = viewModel::removeSelectedFurniture,
                     onUndo = viewModel::undo,
@@ -264,7 +266,8 @@ class MainActivity : ComponentActivity() {
                     onDismissPrivacyPolicy = { viewModel.setPrivacyPolicyVisible(false) },
                     onDismissStatusBanner = viewModel::clearStatusBanner,
                     onResetAllChanges = viewModel::resetAllChanges,
-                    onToggleUpperPanel = viewModel::toggleUpperPanel
+                    onToggleUpperPanel = viewModel::toggleUpperPanel,
+                    onToggleBottomPanel = viewModel::toggleBottomPanel
                 )
             }
         }

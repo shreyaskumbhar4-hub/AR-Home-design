@@ -81,6 +81,8 @@ class DecoratorUiRobolectricTest {
                     onRotateFurnitureDelta = { vm.rotateSelectedFurniture(it, recordUndo = false) },
                     onSetFurnitureRotation = vm::setSelectedFurnitureRotation,
                     onSetFurnitureScale = vm::setSelectedFurnitureScale,
+                    onSetFurnitureElevation = vm::setSelectedFurnitureElevation,
+                    onSetFurnitureTilt = vm::setSelectedFurnitureTilt,
                     onEndFurnitureTransform = vm::endFurnitureTransform,
                     onRemoveSelectedFurniture = vm::removeSelectedFurniture,
                     onUndo = vm::undo,
@@ -100,7 +102,8 @@ class DecoratorUiRobolectricTest {
                     onDismissPrivacyPolicy = { vm.setPrivacyPolicyVisible(false) },
                     onDismissStatusBanner = vm::clearStatusBanner,
                     onResetAllChanges = vm::resetAllChanges,
-                    onToggleUpperPanel = vm::toggleUpperPanel
+                    onToggleUpperPanel = vm::toggleUpperPanel,
+                    onToggleBottomPanel = vm::toggleBottomPanel
                 )
             }
         }
@@ -287,5 +290,40 @@ class DecoratorUiRobolectricTest {
         composeRule.onNodeWithTag("toggle_upper_panel_button").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("rooms_button").assertIsDisplayed()
+    }
+
+    @Test
+    fun cuj_bottomPanelArrowToggleAnd3DFurnitureControls() {
+        val vm = launchWorkspace(arSupported = false, hasPermission = false)
+        composeRule.onNodeWithTag("open_studio_button").performClick()
+        composeRule.waitForIdle()
+
+        // Place a 3D sofa and verify 3D Spin, Size, Height, and Tilt controls are available
+        composeRule.onNodeWithTag("tool_furniture").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("catalog_item_sofa_nordic").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("furniture_rotate_slider").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("furniture_scale_slider").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("furniture_elevation_slider").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("furniture_tilt_slider").performScrollTo().assertIsDisplayed()
+
+        vm.setSelectedFurnitureElevation(45f)
+        vm.setSelectedFurnitureTilt(12f)
+        composeRule.waitForIdle()
+        assertEquals(45f, vm.uiState.value.activeRoom.furniture.first().elevationCm, 0.01f)
+        assertEquals(12f, vm.uiState.value.activeRoom.furniture.first().tiltDeg, 0.01f)
+
+        // Press bottom arrow -> bottom dock & tray hide, arrow handle stays visible
+        composeRule.onNodeWithTag("toggle_bottom_panel_button").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("tool_furniture").assertDoesNotExist()
+        composeRule.onNodeWithTag("toggle_bottom_panel_button").assertIsDisplayed()
+
+        // Press bottom arrow again -> bottom panel comes back
+        composeRule.onNodeWithTag("toggle_bottom_panel_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("tool_furniture").assertIsDisplayed()
     }
 }

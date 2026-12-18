@@ -164,8 +164,9 @@ class FurnitureGlRenderer {
             )
 
             Matrix.setIdentityM(modelMatrix, 0)
-            Matrix.translateM(modelMatrix, 0, item.worldX, floorY, item.worldZ)
+            Matrix.translateM(modelMatrix, 0, item.worldX, floorY + item.elevationCm / 100f, item.worldZ)
             Matrix.rotateM(modelMatrix, 0, item.rotationDeg, 0f, 1f, 0f)
+            Matrix.rotateM(modelMatrix, 0, item.tiltDeg, 1f, 0f, 0f)
             Matrix.scaleM(modelMatrix, 0, item.scale, item.scale, item.scale)
 
             Matrix.multiplyMM(mvMatrix, 0, viewMatrix, 0, modelMatrix, 0)
@@ -244,10 +245,15 @@ class FurnitureGlRenderer {
             varying vec3 v_WorldNormal;
             varying vec3 v_Color;
             void main() {
-                vec3 lightDir = normalize(vec3(0.45, 0.85, 0.55));
-                float diffuse = max(dot(normalize(v_WorldNormal), lightDir), 0.0);
-                float shade = (0.38 + 0.62 * diffuse) * u_LightIntensity;
-                vec3 lit = clamp(v_Color * shade + vec3(u_SelectedHighlight), 0.0, 1.0);
+                vec3 n = normalize(v_WorldNormal);
+                vec3 keyDir = normalize(vec3(-0.35, 0.80, 0.48));
+                vec3 viewDir = normalize(vec3(0.0, 0.25, 0.96));
+                vec3 halfDir = normalize(keyDir + viewDir);
+                float diffuse = max(dot(n, keyDir), 0.0);
+                float hemi = 0.5 + 0.5 * n.y;
+                float spec = pow(max(dot(n, halfDir), 0.0), 18.0) * 0.18;
+                float shade = (0.30 + 0.16 * hemi + 0.54 * diffuse) * u_LightIntensity;
+                vec3 lit = clamp(v_Color * shade + vec3(spec * u_LightIntensity + u_SelectedHighlight), 0.0, 1.0);
                 gl_FragColor = vec4(lit, 1.0);
             }
         """

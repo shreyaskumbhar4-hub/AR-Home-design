@@ -187,6 +187,8 @@ class LocalRoomStorageRepository(private val context: Context) : RoomStorageRepo
                     put("worldZ", item.worldZ.toDouble())
                     put("rotationDeg", item.rotationDeg.toDouble())
                     put("scale", item.scale.toDouble())
+                    put("elevationCm", item.elevationCm.toDouble())
+                    put("tiltDeg", item.tiltDeg.toDouble())
                     put("baseWidthCm", item.baseWidthCm)
                     put("baseHeightCm", item.baseHeightCm)
                     put("baseDepthCm", item.baseDepthCm)
@@ -238,6 +240,8 @@ class LocalRoomStorageRepository(private val context: Context) : RoomStorageRepo
                         worldZ = f.optDouble("worldZ", -1.8).toFloat(),
                         rotationDeg = f.optDouble("rotationDeg", 0.0).toFloat(),
                         scale = f.optDouble("scale", 1.0).toFloat(),
+                        elevationCm = f.optDouble("elevationCm", 0.0).toFloat(),
+                        tiltDeg = f.optDouble("tiltDeg", 0.0).toFloat(),
                         baseWidthCm = f.optInt("baseWidthCm", 80),
                         baseHeightCm = f.optInt("baseHeightCm", 80),
                         baseDepthCm = f.optInt("baseDepthCm", 80),

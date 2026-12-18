@@ -392,4 +392,51 @@ class DecoratorViewModelTest {
         vm.toggleUpperPanel()
         assertFalse(vm.uiState.value.isUpperPanelHidden)
     }
+
+    @Test
+    fun `bottom panel toggle and 3D furniture elevation tilt and snapshot persist accurately`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val vm1 = DecoratorViewModel(storage = LocalRoomStorageRepository(context))
+
+        assertFalse(vm1.uiState.value.isBottomPanelHidden)
+        vm1.toggleBottomPanel()
+        assertTrue(vm1.uiState.value.isBottomPanelHidden)
+        vm1.toggleBottomPanel()
+        assertFalse(vm1.uiState.value.isBottomPanelHidden)
+
+        val sofa = BuiltInCatalog.defaultFurniture.first()
+        vm1.placeFurniture(sofa)
+        val id = vm1.uiState.value.activeRoom.furniture.first().instanceId
+
+        vm1.beginFurnitureTransform()
+        vm1.moveFurnitureLive(id, 0.62f, 0.74f)
+        vm1.setSelectedFurnitureRotation(42f)
+        vm1.setSelectedFurnitureElevation(48f)
+        vm1.setSelectedFurnitureTilt(14f)
+        vm1.endFurnitureTransform()
+
+        val placed = vm1.uiState.value.activeRoom.furniture.first()
+        assertEquals(42f, placed.rotationDeg, 0.01f)
+        assertEquals(48f, placed.elevationCm, 0.01f)
+        assertEquals(14f, placed.tiltDeg, 0.01f)
+
+        // Persist and reload from storage
+        val vm2 = DecoratorViewModel(storage = LocalRoomStorageRepository(context))
+        val reloaded = vm2.uiState.value.activeRoom.furniture.first()
+        assertEquals(42f, reloaded.rotationDeg, 0.01f)
+        assertEquals(48f, reloaded.elevationCm, 0.01f)
+        assertEquals(14f, reloaded.tiltDeg, 0.01f)
+
+        // Render 3D scene offscreen cleanly
+        val snapshot = renderStudioRoomToBitmap(
+            room = vm2.uiState.value.activeRoom,
+            ambientLightIntensity = 0.95f,
+            showScaleCheck = true,
+            width = 360,
+            height = 640
+        )
+        assertEquals(360, snapshot.width)
+        assertEquals(640, snapshot.height)
+        snapshot.recycle()
+    }
 }

@@ -460,6 +460,10 @@ class DecoratorViewModel(
         _uiState.update { it.copy(isUpperPanelHidden = !it.isUpperPanelHidden) }
     }
 
+    fun toggleBottomPanel() {
+        _uiState.update { it.copy(isBottomPanelHidden = !it.isBottomPanelHidden) }
+    }
+
     fun deleteWall(wallId: String) {
         val room = _uiState.value.activeRoom
         if (room.walls.size <= 1) {
@@ -579,6 +583,35 @@ class DecoratorViewModel(
             room.copy(
                 furniture = room.furniture.map { f ->
                     if (f.instanceId == selectedId) f.copy(scale = clamped) else f
+                }
+            )
+        }
+    }
+
+    fun setSelectedFurnitureElevation(elevationCm: Float) {
+        val selectedId = _uiState.value.selectedFurnitureId ?: return
+        val clamped = elevationCm.coerceIn(0f, 150f)
+        updateRoomWithoutUndo { room ->
+            room.copy(
+                furniture = room.furniture.map { f ->
+                    if (f.instanceId == selectedId) {
+                        f.copy(
+                            elevationCm = clamped,
+                            worldY = -0.35f + clamped / 100f
+                        )
+                    } else f
+                }
+            )
+        }
+    }
+
+    fun setSelectedFurnitureTilt(tiltDeg: Float) {
+        val selectedId = _uiState.value.selectedFurnitureId ?: return
+        val clamped = tiltDeg.coerceIn(-25f, 35f)
+        updateRoomWithoutUndo { room ->
+            room.copy(
+                furniture = room.furniture.map { f ->
+                    if (f.instanceId == selectedId) f.copy(tiltDeg = clamped) else f
                 }
             )
         }

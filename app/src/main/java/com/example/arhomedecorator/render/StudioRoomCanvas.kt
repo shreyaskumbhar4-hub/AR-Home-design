@@ -29,7 +29,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -54,8 +53,13 @@ import com.example.arhomedecorator.model.NormalizedPoint
 import com.example.arhomedecorator.model.PlacedFurniture
 import com.example.arhomedecorator.model.RoomDesign
 import com.example.arhomedecorator.model.RoomToolMode
+import kotlin.math.cos
 import kotlin.math.hypot
+import kotlin.math.max
+import kotlin.math.pow
 import kotlin.math.roundToInt
+import kotlin.math.sin
+import kotlin.math.sqrt
 
 private val DefaultStudioWallQuad = listOf(
     NormalizedPoint(0.08f, 0.12f),
@@ -115,7 +119,7 @@ fun RoomInteractiveOverlay(
                     detectTapGestures { offset ->
                         val nx = offset.x / size.width.toFloat()
                         val ny = offset.y / size.height.toFloat()
-                        val hit = findHitFurniture(currentRoom.furniture, nx, ny)
+                        val hit = findHitFurniture(currentRoom.furniture, nx, ny, size.width.toFloat(), size.height.toFloat())
                         if (hit != null) {
                             onSelectFurniture(hit.instanceId)
                         } else {
@@ -196,7 +200,9 @@ fun RoomInteractiveOverlay(
                                         val hitId = findHitFurniture(
                                             currentRoom.furniture,
                                             centroid.x / size.width.toFloat(),
-                                            centroid.y / size.height.toFloat()
+                                            centroid.y / size.height.toFloat(),
+                                            size.width.toFloat(),
+                                            size.height.toFloat()
                                         )?.instanceId ?: currentSelectedId
                                         if (hitId != null) {
                                             gestureStarted = true
@@ -297,13 +303,15 @@ fun RoomInteractiveOverlay(
                 if (roomPhotoBitmap == null) {
                     drawStudioRoomTrim(corners = defaultQuad)
                 }
-                room.furniture.forEach { item ->
-                    drawStudioFurniture(
-                        item = item,
-                        isSelected = item.instanceId == selectedFurnitureId,
-                        lightIntensity = ambientLightIntensity
-                    )
-                }
+                room.furniture
+                    .sortedBy { it.normY }
+                    .forEach { item ->
+                        drawStudioFurniture3D(
+                            item = item,
+                            isSelected = item.instanceId == selectedFurnitureId,
+                            lightIntensity = ambientLightIntensity
+                        )
+                    }
             } else {
                 // In AR mode, draw clean selection ring on selected item's projected floor location
                 room.furniture.firstOrNull { it.instanceId == selectedFurnitureId }?.let { sel ->
@@ -347,8 +355,11 @@ fun RoomInteractiveOverlay(
         // Priority 2: Scale Check real-world width × height × depth badges
         if (showScaleCheck) {
             room.furniture.forEach { item ->
+                val depthScale = computeDepthScale(item.normY)
+                val pxPerMeter = (minOf(widthPx, heightPx) / 3.2f) * depthScale
+                val liftPx = (item.elevationCm / 100f) * pxPerMeter
                 val px = (item.normX * widthPx).roundToInt()
-                val py = (item.normY * heightPx).roundToInt()
+                val py = (item.normY * heightPx - liftPx).roundToInt()
                 Surface(
                     modifier = Modifier
                         .offset { IntOffset((px - 90).coerceIn(12, (widthPx - 210).toInt().coerceAtLeast(12)), (py - 125).coerceAtLeast(96)) }
@@ -371,10 +382,27 @@ fun RoomInteractiveOverlay(
     }
 }
 
-private fun findHitFurniture(furniture: List<PlacedFurniture>, nx: Float, ny: Float): PlacedFurniture? {
+private fun computeDepthScale(normY: Float): Float =
+    0.68f + (normY - 0.36f).coerceIn(0f, 0.54f) * 0.85f
+
+private fun findHitFurniture(
+    furniture: List<PlacedFurniture>,
+    nx: Float,
+    ny: Float,
+    viewWidthPx: Float,
+    viewHeightPx: Float
+): PlacedFurniture? {
+    val minDim = minOf(viewWidthPx, viewHeightPx).coerceAtLeast(1f)
+    val safeH = viewHeightPx.coerceAtLeast(1f)
     return furniture.lastOrNull { item ->
-        val radius = 0.085f * item.scale.coerceIn(0.6f, 1.5f)
-        hypot(item.normX - nx, item.normY - ny) <= radius
+        val depthScale = computeDepthScale(item.normY)
+        val pxPerMeter = (minDim / 3.2f) * depthScale
+        val liftNormY = ((item.elevationCm / 100f) * pxPerMeter) / safeH
+        val bodyCenterLiftNormY = ((item.baseHeightCm / 200f) * item.scale * pxPerMeter) / safeH
+        val radius = (0.095f * item.scale * depthScale).coerceIn(0.065f, 0.16f)
+        val distFloor = hypot(item.normX - nx, item.normY - ny)
+        val distBody = hypot(item.normX - nx, (item.normY - liftNormY - bodyCenterLiftNormY) - ny)
+        minOf(distFloor, distBody) <= radius
     }
 }
 
@@ -460,6 +488,36 @@ private fun DrawScope.drawStudioRoomBackdrop(lightIntensity: Float) {
         size = Size(size.width * 0.84f, size.height * 0.46f)
     )
 
+    // Baseboard molding + corner ambient occlusion for realistic architectural depth
+    val aoDark = Color(0x281B1410)
+    drawRect(
+        brush = Brush.horizontalGradient(
+            colors = listOf(aoDark, Color.Transparent),
+            startX = size.width * 0.08f,
+            endX = size.width * 0.14f
+        ),
+        topLeft = Offset(size.width * 0.08f, size.height * 0.12f),
+        size = Size(size.width * 0.06f, size.height * 0.46f)
+    )
+    drawRect(
+        brush = Brush.horizontalGradient(
+            colors = listOf(Color.Transparent, aoDark),
+            startX = size.width * 0.86f,
+            endX = size.width * 0.92f
+        ),
+        topLeft = Offset(size.width * 0.86f, size.height * 0.12f),
+        size = Size(size.width * 0.06f, size.height * 0.46f)
+    )
+    drawRect(
+        brush = Brush.verticalGradient(
+            colors = listOf(Color(0x221B1410), Color.Transparent),
+            startY = size.height * 0.12f,
+            endY = size.height * 0.17f
+        ),
+        topLeft = Offset(size.width * 0.08f, size.height * 0.12f),
+        size = Size(size.width * 0.84f, size.height * 0.05f)
+    )
+
     // Perspective hardwood floor
     val floor = Path().apply {
         moveTo(size.width * 0.08f, size.height * 0.58f)
@@ -477,8 +535,37 @@ private fun DrawScope.drawStudioRoomBackdrop(lightIntensity: Float) {
         )
     )
 
+    // Soft window floor sheen
+    drawPath(
+        path = floor,
+        brush = Brush.radialGradient(
+            colors = listOf(Color(0x26FFF6E8), Color.Transparent),
+            center = Offset(size.width * 0.45f, size.height * 0.74f),
+            radius = size.width * 0.45f
+        )
+    )
+
+    // Architectural baseboard trim along back wall/floor seam
+    val baseboardTop = size.height * 0.562f
+    val baseboardHeight = size.height * 0.018f
+    drawRect(
+        color = Color(
+            red = (0.95f * light).coerceIn(0f, 1f),
+            green = (0.93f * light).coerceIn(0f, 1f),
+            blue = (0.89f * light).coerceIn(0f, 1f)
+        ),
+        topLeft = Offset(size.width * 0.08f, baseboardTop),
+        size = Size(size.width * 0.84f, baseboardHeight)
+    )
+    drawLine(
+        color = Color(0x36000000),
+        start = Offset(size.width * 0.08f, size.height * 0.58f),
+        end = Offset(size.width * 0.92f, size.height * 0.58f),
+        strokeWidth = 3f
+    )
+
     // Perspective floor plank lines
-    val plankPaintColor = Color(0x33382716)
+    val plankPaintColor = Color(0x2E382716)
     val topY = size.height * 0.58f
     val bottomY = size.height
     for (i in 0..8) {
@@ -506,130 +593,243 @@ private fun DrawScope.drawStudioRoomTrim(corners: List<NormalizedPoint>) {
     drawPath(p, color = Color(0x44000000), style = Stroke(width = 2.dp.toPx()))
 }
 
-private fun DrawScope.drawStudioFurniture(
+private data class ProjectedTriangle(
+    val x0: Float, val y0: Float,
+    val x1: Float, val y1: Float,
+    val x2: Float, val y2: Float,
+    val depthZ: Float,
+    val argb: Int
+)
+
+private fun projectFurnitureMesh(
+    item: PlacedFurniture,
+    canvasWidth: Float,
+    canvasHeight: Float,
+    lightIntensity: Float
+): List<ProjectedTriangle> {
+    val scale = item.scale.coerceIn(0.45f, 2.0f)
+    val depthScale = computeDepthScale(item.normY)
+    val minDim = minOf(canvasWidth, canvasHeight)
+    val pxPerMeter = (minDim / 3.2f) * depthScale
+    val floorCx = item.normX * canvasWidth
+    val floorCy = item.normY * canvasHeight
+    val liftPx = (item.elevationCm / 100f) * pxPerMeter
+    val anchorY = floorCy - liftPx
+
+    val wM = (item.baseWidthCm / 100f) * scale
+    val hM = (item.baseHeightCm / 100f) * scale
+    val dM = (item.baseDepthCm / 100f) * scale
+
+    val mesh = FurnitureMeshFactory.buildMesh(
+        kind = item.meshKind,
+        widthM = wM,
+        heightM = hM,
+        depthM = dM,
+        primaryArgb = item.primaryColorArgb,
+        accentArgb = item.accentColorArgb
+    )
+
+    val yawRad = Math.toRadians(item.rotationDeg.toDouble()).toFloat()
+    val cosY = cos(yawRad)
+    val sinY = sin(yawRad)
+    val pitchRad = Math.toRadians((16.0 - item.tiltDeg).coerceIn(-35.0, 60.0)).toFloat()
+    val cosP = cos(pitchRad)
+    val sinP = sin(pitchRad)
+
+    val focal = 4.2f
+    val ambient = lightIntensity.coerceIn(0.35f, 1.35f)
+    // Key window light from upper-left-front + camera-aligned half vector for Blinn-Phong specular
+    val lx = -0.36f
+    val ly = 0.78f
+    val lz = 0.51f
+    val hxRaw = lx
+    val hyRaw = ly
+    val hzRaw = lz + 1f
+    val hLen = sqrt(hxRaw * hxRaw + hyRaw * hyRaw + hzRaw * hzRaw).coerceAtLeast(1e-4f)
+    val hx = hxRaw / hLen
+    val hy = hyRaw / hLen
+    val hz = hzRaw / hLen
+
+    val triCount = mesh.vertexCount / 3
+    val projected = ArrayList<ProjectedTriangle>(triCount)
+    val pos = mesh.positions
+    val nrm = mesh.normals
+    val col = mesh.colors
+
+    var i = 0
+    while (i + 8 < pos.size) {
+        // Transform face normal first for back-face culling + realistic directional/specular lighting
+        val rnx = nrm[i] * cosY + nrm[i + 2] * sinY
+        val rny = nrm[i + 1]
+        val rnz = -nrm[i] * sinY + nrm[i + 2] * cosY
+
+        val cnx = rnx
+        val cny = rny * cosP - rnz * sinP
+        val cnz = rny * sinP + rnz * cosP
+
+        if (cnz >= -0.02f) {
+            // Vertex 0
+            val rx0 = pos[i] * cosY + pos[i + 2] * sinY
+            val ry0 = pos[i + 1]
+            val rz0 = -pos[i] * sinY + pos[i + 2] * cosY
+            val y0p = ry0 * cosP - rz0 * sinP
+            val z0p = ry0 * sinP + rz0 * cosP
+            val p0 = focal / (focal - z0p).coerceAtLeast(0.65f)
+            val sx0 = floorCx + rx0 * p0 * pxPerMeter
+            val sy0 = anchorY - y0p * p0 * pxPerMeter
+
+            // Vertex 1
+            val rx1 = pos[i + 3] * cosY + pos[i + 5] * sinY
+            val ry1 = pos[i + 4]
+            val rz1 = -pos[i + 3] * sinY + pos[i + 5] * cosY
+            val y1p = ry1 * cosP - rz1 * sinP
+            val z1p = ry1 * sinP + rz1 * cosP
+            val p1 = focal / (focal - z1p).coerceAtLeast(0.65f)
+            val sx1 = floorCx + rx1 * p1 * pxPerMeter
+            val sy1 = anchorY - y1p * p1 * pxPerMeter
+
+            // Vertex 2
+            val rx2 = pos[i + 6] * cosY + pos[i + 8] * sinY
+            val ry2 = pos[i + 7]
+            val rz2 = -pos[i + 6] * sinY + pos[i + 8] * cosY
+            val y2p = ry2 * cosP - rz2 * sinP
+            val z2p = ry2 * sinP + rz2 * cosP
+            val p2 = focal / (focal - z2p).coerceAtLeast(0.65f)
+            val sx2 = floorCx + rx2 * p2 * pxPerMeter
+            val sy2 = anchorY - y2p * p2 * pxPerMeter
+
+            val diff = max(0f, cnx * lx + cny * ly + cnz * lz)
+            val hemi = 0.54f + 0.46f * cny
+            val spec = max(0f, cnx * hx + cny * hy + cnz * hz).pow(18f) * 0.22f
+            val shade = ((0.30f + 0.28f * hemi + 0.56f * diff) * ambient).coerceIn(0.22f, 1.32f)
+
+            val r = (col[i] * shade + spec * ambient).coerceIn(0f, 1f)
+            val g = (col[i + 1] * shade + spec * ambient).coerceIn(0f, 1f)
+            val b = (col[i + 2] * shade + spec * ambient).coerceIn(0f, 1f)
+
+            val argb = (0xFF shl 24) or
+                ((r * 255f).roundToInt().coerceIn(0, 255) shl 16) or
+                ((g * 255f).roundToInt().coerceIn(0, 255) shl 8) or
+                (b * 255f).roundToInt().coerceIn(0, 255)
+
+            projected.add(
+                ProjectedTriangle(
+                    x0 = sx0, y0 = sy0,
+                    x1 = sx1, y1 = sy1,
+                    x2 = sx2, y2 = sy2,
+                    depthZ = (z0p + z1p + z2p) / 3f,
+                    argb = argb
+                )
+            )
+        }
+        i += 9
+    }
+
+    projected.sortBy { it.depthZ }
+    return projected
+}
+
+private fun DrawScope.drawStudioFurniture3D(
     item: PlacedFurniture,
     isSelected: Boolean,
     lightIntensity: Float
 ) {
-    val cx = item.normX * size.width
-    val cy = item.normY * size.height
+    val depthScale = computeDepthScale(item.normY)
     val scale = item.scale.coerceIn(0.45f, 2.0f)
-    val pxPerCm = (minOf(size.width, size.height) / 360f) * scale
-    val w = (item.baseWidthCm * pxPerCm).coerceIn(36f, size.width * 0.65f)
-    val h = (item.baseHeightCm * pxPerCm).coerceIn(18f, size.height * 0.45f)
-    val d = (item.baseDepthCm * pxPerCm * 0.42f).coerceIn(16f, 140f)
+    val pxPerMeter = (minOf(size.width, size.height) / 3.2f) * depthScale
+    val floorCx = item.normX * size.width
+    val floorCy = item.normY * size.height
+    val liftPx = (item.elevationCm / 100f) * pxPerMeter
 
-    val primary = shadeColor(Color(item.primaryColorArgb.toInt()), lightIntensity)
-    val accent = shadeColor(Color(item.accentColorArgb.toInt()), lightIntensity)
-    val shadow = Color(0x42000000)
+    val footprintW = ((item.baseWidthCm / 100f) * scale * pxPerMeter).coerceIn(28f, size.width * 0.72f)
+    val footprintD = ((item.baseDepthCm / 100f) * scale * pxPerMeter * 0.56f).coerceIn(18f, size.height * 0.35f)
+    val elevNorm = (item.elevationCm / 150f).coerceIn(0f, 1f)
+    val shadowSpread = 1f + elevNorm * 0.25f
+    val shadowOffsetX = liftPx * 0.22f
+    val shadowOffsetY = liftPx * 0.08f
 
-    rotate(degrees = item.rotationDeg, pivot = Offset(cx, cy)) {
-        // Floor contact shadow
+    // Multi-layered soft ambient + directional cast floor shadow
+    rotate(degrees = -item.rotationDeg, pivot = Offset(floorCx, floorCy)) {
         drawOval(
-            color = shadow,
-            topLeft = Offset(cx - w * 0.54f, cy - d * 0.25f),
-            size = Size(w * 1.08f, d * 0.65f)
+            color = Color(0x1E000000).copy(alpha = 0.14f * (1f - elevNorm * 0.45f)),
+            topLeft = Offset(
+                floorCx - footprintW * 0.62f * shadowSpread + shadowOffsetX,
+                floorCy - footprintD * 0.42f * shadowSpread + shadowOffsetY
+            ),
+            size = Size(footprintW * 1.24f * shadowSpread, footprintD * 0.88f * shadowSpread)
         )
+        drawOval(
+            color = Color(0x40000000).copy(alpha = 0.34f * (1f - elevNorm * 0.58f)),
+            topLeft = Offset(
+                floorCx - footprintW * 0.48f * shadowSpread + shadowOffsetX * 0.5f,
+                floorCy - footprintD * 0.30f * shadowSpread + shadowOffsetY * 0.5f
+            ),
+            size = Size(footprintW * 0.96f * shadowSpread, footprintD * 0.64f * shadowSpread)
+        )
+    }
 
-        when (item.meshKind) {
-            FurnitureMeshKind.AREA_RUG -> {
-                drawRoundRect(
-                    color = primary,
-                    topLeft = Offset(cx - w * 0.5f, cy - d * 0.5f),
-                    size = Size(w, d),
-                    cornerRadius = CornerRadius(6f, 6f)
-                )
-                drawRoundRect(
-                    color = accent,
-                    topLeft = Offset(cx - w * 0.4f, cy - d * 0.38f),
-                    size = Size(w * 0.8f, d * 0.76f),
-                    style = Stroke(width = 3f)
-                )
-            }
-            FurnitureMeshKind.FLOOR_LAMP, FurnitureMeshKind.TABLE_LAMP -> {
-                drawOval(primary, Offset(cx - w * 0.3f, cy - 8f), Size(w * 0.6f, 16f))
-                drawLine(primary, Offset(cx, cy), Offset(cx, cy - h * 0.75f), strokeWidth = 5f)
-                val shadeTop = cy - h
-                val shade = Path().apply {
-                    moveTo(cx - w * 0.28f, shadeTop)
-                    lineTo(cx + w * 0.28f, shadeTop)
-                    lineTo(cx + w * 0.42f, shadeTop + h * 0.25f)
-                    lineTo(cx - w * 0.42f, shadeTop + h * 0.25f)
-                    close()
-                }
-                drawPath(shade, color = accent)
-            }
-            FurnitureMeshKind.POTTED_PLANT -> {
-                drawRoundRect(accent, Offset(cx - w * 0.26f, cy - h * 0.34f), Size(w * 0.52f, h * 0.34f), CornerRadius(8f, 8f))
-                drawCircle(primary, radius = w * 0.40f, center = Offset(cx, cy - h * 0.64f))
-                drawCircle(primary.copy(alpha = 0.85f), radius = w * 0.28f, center = Offset(cx - w * 0.22f, cy - h * 0.78f))
-                drawCircle(primary.copy(alpha = 0.85f), radius = w * 0.26f, center = Offset(cx + w * 0.22f, cy - h * 0.76f))
-            }
-            FurnitureMeshKind.SOFA, FurnitureMeshKind.ARMCHAIR, FurnitureMeshKind.BED_FRAME -> {
-                // Legs
-                drawLine(accent, Offset(cx - w * 0.4f, cy - 6f), Offset(cx - w * 0.4f, cy + 4f), strokeWidth = 5f)
-                drawLine(accent, Offset(cx + w * 0.4f, cy - 6f), Offset(cx + w * 0.4f, cy + 4f), strokeWidth = 5f)
-                // Backrest
-                drawRoundRect(
-                    color = primary.copy(alpha = 0.92f),
-                    topLeft = Offset(cx - w * 0.48f, cy - h),
-                    size = Size(w * 0.96f, h * 0.64f),
-                    cornerRadius = CornerRadius(12f, 12f)
-                )
-                // Seat / Mattress
-                drawRoundRect(
-                    color = primary,
-                    topLeft = Offset(cx - w * 0.5f, cy - h * 0.48f),
-                    size = Size(w, h * 0.42f),
-                    cornerRadius = CornerRadius(10f, 10f)
-                )
-                drawRoundRect(
-                    color = Color(0x28000000),
-                    topLeft = Offset(cx - w * 0.5f, cy - h * 0.48f),
-                    size = Size(w, h * 0.42f),
-                    cornerRadius = CornerRadius(10f, 10f),
-                    style = Stroke(width = 2f)
-                )
-            }
-            FurnitureMeshKind.COFFEE_TABLE, FurnitureMeshKind.DINING_TABLE, FurnitureMeshKind.SIDE_TABLE -> {
-                drawLine(accent, Offset(cx - w * 0.36f, cy - h * 0.8f), Offset(cx - w * 0.36f, cy), strokeWidth = 5f)
-                drawLine(accent, Offset(cx + w * 0.36f, cy - h * 0.8f), Offset(cx + w * 0.36f, cy), strokeWidth = 5f)
-                drawRoundRect(
-                    color = primary,
-                    topLeft = Offset(cx - w * 0.5f, cy - h),
-                    size = Size(w, h * 0.24f),
-                    cornerRadius = CornerRadius(8f, 8f)
-                )
-            }
-            else -> {
-                drawRoundRect(
-                    color = primary,
-                    topLeft = Offset(cx - w * 0.5f, cy - h),
-                    size = Size(w, h),
-                    cornerRadius = CornerRadius(8f, 8f)
-                )
-                drawRoundRect(
-                    color = accent,
-                    topLeft = Offset(cx - w * 0.44f, cy - h * 0.90f),
-                    size = Size(w * 0.88f, h * 0.80f),
-                    cornerRadius = CornerRadius(6f, 6f),
-                    style = Stroke(width = 2.5f)
-                )
-            }
-        }
+    // Subtle vertical height tether when elevated in 3D space
+    if (liftPx > 6f) {
+        drawLine(
+            color = if (isSelected) Color(0xCCE07A5F) else Color(0x55FAF7F2),
+            start = Offset(floorCx, floorCy),
+            end = Offset(floorCx, floorCy - liftPx),
+            strokeWidth = 2f,
+            pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 6f))
+        )
+        drawCircle(
+            color = Color(0x88FAF7F2),
+            radius = 4.dp.toPx(),
+            center = Offset(floorCx, floorCy)
+        )
+    }
 
-        if (isSelected) {
-            drawRoundRect(
+    // Warm realistic lamp glow halo behind/around lit shades
+    if (item.meshKind == FurnitureMeshKind.FLOOR_LAMP || item.meshKind == FurnitureMeshKind.TABLE_LAMP) {
+        val lampGlowY = floorCy - liftPx - ((item.baseHeightCm / 100f) * scale * pxPerMeter * 0.84f)
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(Color(0x48FFE5A8), Color.Transparent),
+                center = Offset(floorCx, lampGlowY),
+                radius = footprintW * 1.4f
+            ),
+            radius = footprintW * 1.4f,
+            center = Offset(floorCx, lampGlowY)
+        )
+    }
+
+    // Perspective 3D selection ring on the floor footprint
+    if (isSelected) {
+        rotate(degrees = -item.rotationDeg, pivot = Offset(floorCx, floorCy)) {
+            drawOval(
                 color = Color(0xFFE07A5F),
-                topLeft = Offset(cx - w * 0.56f, cy - h - 8f),
-                size = Size(w * 1.12f, h + 18f),
-                cornerRadius = CornerRadius(14f, 14f),
+                topLeft = Offset(floorCx - footprintW * 0.60f, floorCy - footprintD * 0.55f),
+                size = Size(footprintW * 1.20f, footprintD * 1.10f),
                 style = Stroke(
-                    width = 3f,
+                    width = 2.6.dp.toPx(),
                     pathEffect = PathEffect.dashPathEffect(floatArrayOf(14f, 8f))
                 )
             )
         }
+    }
+
+    // Render painter-sorted 3D shaded triangles
+    val triangles = projectFurnitureMesh(
+        item = item,
+        canvasWidth = size.width,
+        canvasHeight = size.height,
+        lightIntensity = lightIntensity
+    )
+    val triPath = Path()
+    triangles.forEach { tri ->
+        triPath.reset()
+        triPath.moveTo(tri.x0, tri.y0)
+        triPath.lineTo(tri.x1, tri.y1)
+        triPath.lineTo(tri.x2, tri.y2)
+        triPath.close()
+        val fillColor = Color(tri.argb)
+        drawPath(path = triPath, color = fillColor)
+        drawPath(path = triPath, color = fillColor, style = Stroke(width = 0.7f))
     }
 }
 
@@ -679,16 +879,6 @@ private fun DrawScope.drawCompletedManualOutline(points: List<NormalizedPoint>) 
         path = path,
         color = Color(0xAAFFFFFF),
         style = Stroke(width = 1.8.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f)))
-    )
-}
-
-private fun shadeColor(color: Color, lightIntensity: Float): Color {
-    val factor = lightIntensity.coerceIn(0.45f, 1.25f)
-    return Color(
-        red = (color.red * factor).coerceIn(0f, 1f),
-        green = (color.green * factor).coerceIn(0f, 1f),
-        blue = (color.blue * factor).coerceIn(0f, 1f),
-        alpha = color.alpha
     )
 }
 
@@ -808,6 +998,16 @@ fun renderStudioRoomToBitmap(
             close()
         }
         canvas.drawPath(floorPath, floorPaint)
+
+        // Architectural baseboard along back wall seam
+        val baseboardPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.rgb(
+                (242 * light).toInt().coerceIn(0, 255),
+                (237 * light).toInt().coerceIn(0, 255),
+                (226 * light).toInt().coerceIn(0, 255)
+            )
+        }
+        canvas.drawRect(width * 0.08f, height * 0.562f, width * 0.92f, height * 0.58f, baseboardPaint)
     }
 
     // Wall finishes + erasers for all walls in the room
@@ -822,30 +1022,67 @@ fun renderStudioRoomToBitmap(
     canvas.drawBitmap(wallBmp, 0f, 0f, null)
     wallBmp.recycle()
 
-    // Furniture
-    val boxPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    // Realistic 3D Perspective Furniture + Floor Shadows
+    val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL_AND_STROKE
+        strokeWidth = 0.8f
+    }
+    val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+    }
+    val triPath = AndroidPath()
     val labelBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xD9161A1B.toInt() }
     val labelText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = 0xFFFAF7F2.toInt()
         textSize = 26f
     }
-    room.furniture.forEach { item ->
-        val cx = item.normX * width
-        val cy = item.normY * height
-        val pxPerCm = (minOf(width, height) / 360f) * item.scale
-        val fw = (item.baseWidthCm * pxPerCm).coerceIn(60f, width * 0.6f)
-        val fh = (item.baseHeightCm * pxPerCm).coerceIn(30f, height * 0.4f)
-        boxPaint.color = item.primaryColorArgb.toInt()
+    val minDim = minOf(width, height).toFloat()
+    room.furniture.sortedBy { it.normY }.forEach { item ->
+        val depthScale = computeDepthScale(item.normY)
+        val pxPerMeter = (minDim / 3.2f) * depthScale
+        val floorCx = item.normX * width
+        val floorCy = item.normY * height
+        val liftPx = (item.elevationCm / 100f) * pxPerMeter
+        val fw = ((item.baseWidthCm / 100f) * item.scale * pxPerMeter).coerceIn(40f, width * 0.7f)
+        val fd = ((item.baseDepthCm / 100f) * item.scale * pxPerMeter * 0.56f).coerceIn(24f, height * 0.35f)
+        val fh = ((item.baseHeightCm / 100f) * item.scale * pxPerMeter).coerceIn(30f, height * 0.5f)
+
+        val elevNorm = (item.elevationCm / 150f).coerceIn(0f, 1f)
+        val spread = 1f + elevNorm * 0.25f
+        shadowPaint.color = android.graphics.Color.argb((84 * (1f - elevNorm * 0.55f)).toInt(), 0, 0, 0)
         canvas.save()
-        canvas.rotate(item.rotationDeg, cx, cy)
-        canvas.drawRoundRect(cx - fw * 0.5f, cy - fh, cx + fw * 0.5f, cy, 18f, 18f, boxPaint)
+        canvas.rotate(-item.rotationDeg, floorCx, floorCy)
+        canvas.drawOval(
+            floorCx - fw * 0.50f * spread + liftPx * 0.14f,
+            floorCy - fd * 0.30f * spread + liftPx * 0.05f,
+            floorCx + fw * 0.50f * spread + liftPx * 0.14f,
+            floorCy + fd * 0.34f * spread + liftPx * 0.05f,
+            shadowPaint
+        )
         canvas.restore()
 
+        val triangles = projectFurnitureMesh(
+            item = item,
+            canvasWidth = width.toFloat(),
+            canvasHeight = height.toFloat(),
+            lightIntensity = ambientLightIntensity
+        )
+        triangles.forEach { tri ->
+            fillPaint.color = tri.argb
+            triPath.reset()
+            triPath.moveTo(tri.x0, tri.y0)
+            triPath.lineTo(tri.x1, tri.y1)
+            triPath.lineTo(tri.x2, tri.y2)
+            triPath.close()
+            canvas.drawPath(triPath, fillPaint)
+        }
+
         if (showScaleCheck) {
+            val topY = (floorCy - liftPx - fh).coerceAtLeast(80f)
             val text = "${item.name}: ${item.scaledWidthCm}×${item.scaledHeightCm} cm"
             val tw = labelText.measureText(text)
-            canvas.drawRoundRect(cx - tw * 0.5f - 16f, cy - fh - 56f, cx + tw * 0.5f + 16f, cy - fh - 12f, 12f, 12f, labelBg)
-            canvas.drawText(text, cx - tw * 0.5f, cy - fh - 26f, labelText)
+            canvas.drawRoundRect(floorCx - tw * 0.5f - 16f, topY - 56f, floorCx + tw * 0.5f + 16f, topY - 12f, 12f, 12f, labelBg)
+            canvas.drawText(text, floorCx - tw * 0.5f, topY - 26f, labelText)
         }
     }
     return bmp

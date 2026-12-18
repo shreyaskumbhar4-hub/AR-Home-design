@@ -93,6 +93,7 @@ import com.example.arhomedecorator.model.WallPatternSpec
 import com.example.arhomedecorator.render.RoomInteractiveOverlay
 import com.example.arhomedecorator.render.WallPatternGenerator
 import com.example.arhomedecorator.ui.theme.HudTranslucent
+import java.util.Locale
 import kotlin.math.roundToInt
 
 @Composable
@@ -129,6 +130,8 @@ fun DecoratorWorkspace(
     onRotateFurnitureDelta: (Float) -> Unit,
     onSetFurnitureRotation: (Float) -> Unit,
     onSetFurnitureScale: (Float) -> Unit,
+    onSetFurnitureElevation: (Float) -> Unit = {},
+    onSetFurnitureTilt: (Float) -> Unit = {},
     onEndFurnitureTransform: () -> Unit,
     onRemoveSelectedFurniture: () -> Unit,
     onUndo: () -> Unit,
@@ -149,6 +152,7 @@ fun DecoratorWorkspace(
     onDismissStatusBanner: () -> Unit,
     onResetAllChanges: () -> Unit = {},
     onToggleUpperPanel: () -> Unit = {},
+    onToggleBottomPanel: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val showWorkspace = state.useStudioPreview || (state.isArSupported && state.hasCameraPermission)
@@ -247,44 +251,67 @@ fun DecoratorWorkspace(
                     }
                 }
 
-                // Bottom Tool Tray + Navigation Dock
+                // Collapsible Bottom Tool Tray + Navigation Dock with persistent arrow handle when hidden
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f, fill = false)
                         .windowInsetsPadding(WindowInsets.navigationBars)
                         .padding(horizontal = 10.dp, vertical = 6.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.Bottom)
                 ) {
-                    ToolControlTray(
-                        state = state,
-                        onWallColorSelected = onWallColorSelected,
-                        onWallOpacityChanged = onWallOpacityChanged,
-                        onPatternSelected = onPatternSelected,
-                        onImportWallPhotoClick = onImportWallPhotoClick,
-                        onEraserBrushChanged = onEraserBrushChanged,
-                        onUndoLastManualCorner = onUndoLastManualCorner,
-                        onFinishManualWall = onFinishManualWall,
-                        onClearManualCorners = onClearManualCorners,
-                        onSelectWall = onSelectWall,
-                        onAddWall = onAddWall,
-                        onDeleteWall = onDeleteWall,
-                        onSelectCategory = onSelectCategory,
-                        onPlaceFurniture = onPlaceFurniture,
-                        onBeginFurnitureTransform = onBeginFurnitureTransform,
-                        onSetFurnitureRotation = onSetFurnitureRotation,
-                        onSetFurnitureScale = onSetFurnitureScale,
-                        onEndFurnitureTransform = onEndFurnitureTransform,
-                        onRemoveSelectedFurniture = onRemoveSelectedFurniture,
-                        onDeselectFurniture = { onSelectFurniture(null) },
-                        onLightIntensityChanged = onLightIntensityChanged,
-                        modifier = Modifier.weight(1f, fill = false)
-                    )
+                    AnimatedVisibility(
+                        visible = !state.isBottomPanelHidden,
+                        modifier = Modifier.weight(1f, fill = false),
+                        enter = fadeIn() + expandVertically(expandFrom = Alignment.Bottom),
+                        exit = fadeOut() + shrinkVertically(shrinkTowards = Alignment.Bottom)
+                    ) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.Bottom)
+                        ) {
+                            ToolControlTray(
+                                state = state,
+                                onWallColorSelected = onWallColorSelected,
+                                onWallOpacityChanged = onWallOpacityChanged,
+                                onPatternSelected = onPatternSelected,
+                                onImportWallPhotoClick = onImportWallPhotoClick,
+                                onEraserBrushChanged = onEraserBrushChanged,
+                                onUndoLastManualCorner = onUndoLastManualCorner,
+                                onFinishManualWall = onFinishManualWall,
+                                onClearManualCorners = onClearManualCorners,
+                                onSelectWall = onSelectWall,
+                                onAddWall = onAddWall,
+                                onDeleteWall = onDeleteWall,
+                                onSelectCategory = onSelectCategory,
+                                onPlaceFurniture = onPlaceFurniture,
+                                onBeginFurnitureTransform = onBeginFurnitureTransform,
+                                onSetFurnitureRotation = onSetFurnitureRotation,
+                                onSetFurnitureScale = onSetFurnitureScale,
+                                onSetFurnitureElevation = onSetFurnitureElevation,
+                                onSetFurnitureTilt = onSetFurnitureTilt,
+                                onEndFurnitureTransform = onEndFurnitureTransform,
+                                onRemoveSelectedFurniture = onRemoveSelectedFurniture,
+                                onDeselectFurniture = { onSelectFurniture(null) },
+                                onLightIntensityChanged = onLightIntensityChanged,
+                                onHideBottomPanel = onToggleBottomPanel,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
 
-                    BottomToolDock(
-                        selectedTool = state.selectedTool,
-                        onSelectTool = onSelectTool
-                    )
+                            BottomToolDock(
+                                selectedTool = state.selectedTool,
+                                onSelectTool = onSelectTool
+                            )
+                        }
+                    }
+
+                    if (state.isBottomPanelHidden) {
+                        BottomPanelArrowHandle(
+                            isHidden = true,
+                            onToggle = onToggleBottomPanel
+                        )
+                    }
                 }
             }
         } else {
@@ -632,6 +659,47 @@ private fun UpperPanelArrowHandle(
 }
 
 @Composable
+private fun BottomPanelArrowHandle(
+    isHidden: Boolean,
+    onToggle: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .minimumInteractiveComponentSize()
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onToggle)
+            .testTag("toggle_bottom_panel_button"),
+        contentAlignment = Alignment.Center
+    ) {
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = HudTranslucent,
+            tonalElevation = 6.dp
+        ) {
+            Box(
+                modifier = Modifier
+                    .border(
+                        width = 1.dp,
+                        color = if (isHidden) Color(0x99E4835E) else Color(0x38FFFFFF),
+                        shape = RoundedCornerShape(14.dp)
+                    )
+                    .padding(horizontal = 14.dp, vertical = 2.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = if (isHidden) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
+                    contentDescription = stringResource(
+                        if (isHidden) R.string.show_bottom_panel else R.string.hide_bottom_panel
+                    ),
+                    tint = Color(0xFFFAF7F2),
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun QuickModePill(
     label: String,
     contentDesc: String,
@@ -728,10 +796,13 @@ private fun ToolControlTray(
     onBeginFurnitureTransform: () -> Unit,
     onSetFurnitureRotation: (Float) -> Unit,
     onSetFurnitureScale: (Float) -> Unit,
+    onSetFurnitureElevation: (Float) -> Unit,
+    onSetFurnitureTilt: (Float) -> Unit,
     onEndFurnitureTransform: () -> Unit,
     onRemoveSelectedFurniture: () -> Unit,
     onDeselectFurniture: () -> Unit,
     onLightIntensityChanged: (Float) -> Unit,
+    onHideBottomPanel: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val selectedFurniture = state.activeRoom.furniture.firstOrNull {
@@ -752,16 +823,47 @@ private fun ToolControlTray(
         modifier = modifier.fillMaxWidth()
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            if (isWallTool) {
-                WallSelectorStrip(
-                    walls = state.activeRoom.walls,
-                    activeWallId = activeWall.id,
-                    onSelectWall = onSelectWall,
-                    onAddWall = onAddWall
-                )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(modifier = Modifier.weight(1f)) {
+                    if (isWallTool) {
+                        WallSelectorStrip(
+                            walls = state.activeRoom.walls,
+                            activeWallId = activeWall.id,
+                            onSelectWall = onSelectWall,
+                            onAddWall = onAddWall
+                        )
+                    } else {
+                        Text(
+                            text = when {
+                                selectedFurniture != null -> "3D Move • ${selectedFurniture.name}"
+                                state.selectedTool == RoomToolMode.FURNITURE -> "3D Furniture Catalog"
+                                else -> "Lighting-Matched Shading"
+                            },
+                            color = Color(0xFFD5CFC5),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 4.dp)
+                        )
+                    }
+                }
+                IconButton(
+                    onClick = onHideBottomPanel,
+                    modifier = Modifier.testTag("toggle_bottom_panel_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.KeyboardArrowDown,
+                        contentDescription = stringResource(R.string.hide_bottom_panel),
+                        tint = Color(0xFFFAF7F2)
+                    )
+                }
             }
 
             Box(
@@ -776,6 +878,8 @@ private fun ToolControlTray(
                     onBeginTransform = onBeginFurnitureTransform,
                     onRotationChanged = onSetFurnitureRotation,
                     onScaleChanged = onSetFurnitureScale,
+                    onElevationChanged = onSetFurnitureElevation,
+                    onTiltChanged = onSetFurnitureTilt,
                     onEndTransform = onEndFurnitureTransform,
                     onRemove = onRemoveSelectedFurniture,
                     onDone = onDeselectFurniture
@@ -1210,11 +1314,13 @@ private fun SelectedFurnitureInspector(
     onBeginTransform: () -> Unit,
     onRotationChanged: (Float) -> Unit,
     onScaleChanged: (Float) -> Unit,
+    onElevationChanged: (Float) -> Unit,
+    onTiltChanged: (Float) -> Unit,
     onEndTransform: () -> Unit,
     onRemove: () -> Unit,
     onDone: () -> Unit
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
@@ -1222,7 +1328,7 @@ private fun SelectedFurnitureInspector(
             Column(modifier = Modifier.weight(1f)) {
                 Text(item.name, color = Color(0xFFFAF7F2), style = MaterialTheme.typography.titleMedium)
                 Text(
-                    text = "Scale: ${item.scaledWidthCm}W × ${item.scaledHeightCm}H × ${item.scaledDepthCm}D cm • Drag on floor to move",
+                    text = "Scale: ${item.scaledWidthCm}W × ${item.scaledHeightCm}H × ${item.scaledDepthCm}D cm • Drag floor for X/Z, sliders for 3D lift/tilt",
                     color = Color(0xFFC8C2B8),
                     style = MaterialTheme.typography.labelSmall
                 )
@@ -1242,7 +1348,7 @@ private fun SelectedFurnitureInspector(
         }
 
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Rotate ${item.rotationDeg.roundToInt()}°", color = Color(0xFFFAF7F2), style = MaterialTheme.typography.labelSmall, modifier = Modifier.width(82.dp))
+            Text("3D Spin ${item.rotationDeg.roundToInt()}°", color = Color(0xFFFAF7F2), style = MaterialTheme.typography.labelSmall, modifier = Modifier.width(86.dp))
             Slider(
                 value = item.rotationDeg,
                 onValueChange = onRotationChanged,
@@ -1258,7 +1364,7 @@ private fun SelectedFurnitureInspector(
             )
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Size ${String.format("%.2fx", item.scale)}", color = Color(0xFFFAF7F2), style = MaterialTheme.typography.labelSmall, modifier = Modifier.width(82.dp))
+            Text("Size ${String.format(Locale.US, "%.2fx", item.scale)}", color = Color(0xFFFAF7F2), style = MaterialTheme.typography.labelSmall, modifier = Modifier.width(86.dp))
             Slider(
                 value = item.scale,
                 onValueChange = onScaleChanged,
@@ -1271,6 +1377,38 @@ private fun SelectedFurnitureInspector(
                     .weight(1f)
                     .height(28.dp)
                     .testTag("furniture_scale_slider")
+            )
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("3D Height ${item.elevationCm.roundToInt()}cm", color = Color(0xFFFAF7F2), style = MaterialTheme.typography.labelSmall, modifier = Modifier.width(86.dp))
+            Slider(
+                value = item.elevationCm,
+                onValueChange = onElevationChanged,
+                onValueChangeFinished = {
+                    onBeginTransform()
+                    onEndTransform()
+                },
+                valueRange = 0f..150f,
+                modifier = Modifier
+                    .weight(1f)
+                    .height(28.dp)
+                    .testTag("furniture_elevation_slider")
+            )
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("3D Tilt ${item.tiltDeg.roundToInt()}°", color = Color(0xFFFAF7F2), style = MaterialTheme.typography.labelSmall, modifier = Modifier.width(86.dp))
+            Slider(
+                value = item.tiltDeg,
+                onValueChange = onTiltChanged,
+                onValueChangeFinished = {
+                    onBeginTransform()
+                    onEndTransform()
+                },
+                valueRange = -25f..35f,
+                modifier = Modifier
+                    .weight(1f)
+                    .height(28.dp)
+                    .testTag("furniture_tilt_slider")
             )
         }
     }

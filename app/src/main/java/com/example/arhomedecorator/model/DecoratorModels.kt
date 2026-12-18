@@ -98,6 +98,8 @@ data class PlacedFurniture(
     val worldZ: Float,
     val rotationDeg: Float = 0f,
     val scale: Float = 1f,
+    val elevationCm: Float = 0f,
+    val tiltDeg: Float = 0f,
     val baseWidthCm: Int,
     val baseHeightCm: Int,
     val baseDepthCm: Int,
@@ -177,6 +179,7 @@ data class DecoratorUiState(
     val builtInPatterns: List<WallPatternSpec> = emptyList(),
     val isOffline: Boolean = false,
     val isUpperPanelHidden: Boolean = false,
+    val isBottomPanelHidden: Boolean = false,
     val showCloudNoticeDialog: Boolean = false,
     val showPrivacyPolicyDialog: Boolean = false,
     val showRoomsSheet: Boolean = false
