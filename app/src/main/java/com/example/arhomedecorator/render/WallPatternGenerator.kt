@@ -11,6 +11,7 @@ import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
 import android.graphics.RectF
 import android.graphics.Shader
+import android.media.ExifInterface
 import android.util.LruCache
 import com.example.arhomedecorator.data.BuiltInCatalog
 import com.example.arhomedecorator.model.NormalizedPoint
@@ -18,6 +19,7 @@ import com.example.arhomedecorator.model.WallPatternSpec
 import com.example.arhomedecorator.model.WallPatternStyle
 import com.example.arhomedecorator.model.WallSurfaceConfig
 import java.io.File
+import java.io.InputStream
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -25,6 +27,7 @@ object WallPatternGenerator {
 
     private val patternCache = LruCache<String, Bitmap>(16)
     private val importedBitmapCache = LruCache<String, Bitmap>(4)
+    private val roomPhotoCache = LruCache<String, Bitmap>(3)
 
     fun getPatternTile(spec: WallPatternSpec, tileSizePx: Int = 192): Bitmap {
         val key = "${spec.id}_$tileSizePx"
@@ -199,19 +202,67 @@ object WallPatternGenerator {
 
     fun getImportedImageBitmap(path: String): Bitmap? {
         importedBitmapCache.get(path)?.let { return it }
+        return decodeSampledBitmap(path, maxDim = 640)?.also {
+            importedBitmapCache.put(path, it)
+        }
+    }
+
+    fun getRoomPhotoBitmap(path: String): Bitmap? {
+        roomPhotoCache.get(path)?.let { return it }
+        return decodeSampledBitmap(path, maxDim = 1440)?.also {
+            roomPhotoCache.put(path, it)
+        }
+    }
+
+    fun saveUprightJpeg(sourceFile: File, targetFile: File, maxDim: Int = 1440): Boolean {
+        return try {
+            val decoded = decodeSampledBitmap(sourceFile.absolutePath, maxDim) ?: return false
+            val exif = runCatching { ExifInterface(sourceFile.absolutePath) }.getOrNull()
+            val orientation = exif?.getAttributeInt(
+                ExifInterface.TAG_ORIENTATION,
+                ExifInterface.ORIENTATION_NORMAL
+            ) ?: ExifInterface.ORIENTATION_NORMAL
+
+            val matrix = Matrix()
+            when (orientation) {
+                ExifInterface.ORIENTATION_ROTATE_90 -> matrix.postRotate(90f)
+                ExifInterface.ORIENTATION_ROTATE_180 -> matrix.postRotate(180f)
+                ExifInterface.ORIENTATION_ROTATE_270 -> matrix.postRotate(270f)
+                ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.postScale(-1f, 1f)
+                ExifInterface.ORIENTATION_FLIP_VERTICAL -> matrix.postScale(1f, -1f)
+            }
+
+            val finalBitmap = if (!matrix.isIdentity) {
+                Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, matrix, true).also {
+                    if (it != decoded) decoded.recycle()
+                }
+            } else {
+                decoded
+            }
+
+            targetFile.parentFile?.mkdirs()
+            targetFile.outputStream().use { out ->
+                finalBitmap.compress(Bitmap.CompressFormat.JPEG, 90, out)
+            }
+            roomPhotoCache.put(targetFile.absolutePath, finalBitmap)
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun decodeSampledBitmap(path: String, maxDim: Int): Bitmap? {
         val file = File(path)
         if (!file.exists()) return null
         val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(path, opts)
-        val maxDim = 640
+        if (opts.outWidth <= 0 || opts.outHeight <= 0) return null
         var sample = 1
         while (opts.outWidth / sample > maxDim || opts.outHeight / sample > maxDim) {
             sample *= 2
         }
         val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sample }
-        return BitmapFactory.decodeFile(path, decodeOpts)?.also {
-            importedBitmapCache.put(path, it)
-        }
+        return BitmapFactory.decodeFile(path, decodeOpts)
     }
 
     /**

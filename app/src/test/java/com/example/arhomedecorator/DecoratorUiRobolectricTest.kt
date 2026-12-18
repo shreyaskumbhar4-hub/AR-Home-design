@@ -1,12 +1,14 @@
 package com.example.arhomedecorator
 
 import android.content.Context
+import android.graphics.Bitmap
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.test.core.app.ApplicationProvider
@@ -15,6 +17,7 @@ import com.example.arhomedecorator.data.LocalRoomStorageRepository
 import com.example.arhomedecorator.ui.DecoratorWorkspace
 import com.example.arhomedecorator.ui.theme.ARHomeDecoratorTheme
 import com.example.arhomedecorator.viewmodel.DecoratorViewModel
+import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -47,6 +50,9 @@ class DecoratorUiRobolectricTest {
                     state = state,
                     arBackgroundContent = {},
                     onAllowCameraClick = {},
+                    onTakeWallPicClick = {},
+                    onPickRoomPhotoClick = {},
+                    onClearRoomPhoto = vm::clearRoomPhoto,
                     onOpenStudioPreview = vm::enterStudioPreview,
                     onExitStudioPreview = vm::exitStudioPreview,
                     onSelectTool = vm::selectTool,
@@ -97,6 +103,8 @@ class DecoratorUiRobolectricTest {
     fun cuj_unsupportedDeviceShowsClearMessageAndOpensStudioTools() {
         launchWorkspace(arSupported = false, hasPermission = false)
 
+        composeRule.onNodeWithTag("take_wall_pic_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("pick_room_photo_button").assertIsDisplayed()
         composeRule.onNodeWithTag("open_studio_button").assertIsDisplayed().performClick()
         composeRule.waitForIdle()
 
@@ -150,5 +158,33 @@ class DecoratorUiRobolectricTest {
         composeRule.onNodeWithTag("info_button").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("close_privacy_dialog").assertIsDisplayed().performClick()
+    }
+
+    @Test
+    fun cuj_wallPhotoModeDisplaysGuidanceQuickActionsAndClearPhoto() {
+        val vm = launchWorkspace(arSupported = true, hasPermission = true)
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val repo = LocalRoomStorageRepository(context)
+        val tempFile = repo.createTempCameraCaptureFile()
+        val rawBmp = Bitmap.createBitmap(120, 160, Bitmap.Config.ARGB_8888)
+        rawBmp.eraseColor(android.graphics.Color.GRAY)
+        tempFile.outputStream().use { rawBmp.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+        rawBmp.recycle()
+
+        vm.finalizeCapturedRoomPhoto(tempFile)
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("room_canvas").assertIsDisplayed()
+        composeRule.onNodeWithTag("workspace_take_pic_button").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("workspace_pick_photo_button").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("clear_room_photo_button").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("switch_live_ar_button").performScrollTo().assertIsDisplayed()
+
+        composeRule.onNodeWithTag("clear_room_photo_button").performScrollTo().performClick()
+        composeRule.waitForIdle()
+
+        assertNull(vm.uiState.value.activeRoom.roomPhotoPath)
+        composeRule.onNodeWithTag("clear_room_photo_button").assertDoesNotExist()
+        composeRule.onNodeWithTag("switch_live_ar_button").performScrollTo().assertIsDisplayed()
     }
 }

@@ -8,6 +8,7 @@ import com.example.arhomedecorator.model.NormalizedPoint
 import com.example.arhomedecorator.model.PlacedFurniture
 import com.example.arhomedecorator.model.RoomDesign
 import com.example.arhomedecorator.model.WallSurfaceConfig
+import com.example.arhomedecorator.render.WallPatternGenerator
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -24,6 +25,9 @@ interface RoomStorageRepository {
     fun setActiveRoomId(roomId: String)
     fun deleteRoom(roomId: String)
     fun importWallImage(uri: Uri): String?
+    fun createTempCameraCaptureFile(): File
+    fun finalizeCapturedRoomPhoto(tempFile: File): String?
+    fun importRoomPhoto(uri: Uri): String?
 }
 
 class LocalRoomStorageRepository(private val context: Context) : RoomStorageRepository {
@@ -33,6 +37,12 @@ class LocalRoomStorageRepository(private val context: Context) : RoomStorageRepo
 
     private val importsDir: File
         get() = File(context.filesDir, "wall_imports").apply { mkdirs() }
+
+    private val roomPhotosDir: File
+        get() = File(context.filesDir, "room_photos").apply { mkdirs() }
+
+    private val cameraCapturesDir: File
+        get() = File(context.cacheDir, "camera_captures").apply { mkdirs() }
 
     @Synchronized
     override fun loadWorkspace(): StoredWorkspace {
@@ -113,6 +123,32 @@ class LocalRoomStorageRepository(private val context: Context) : RoomStorageRepo
         }
     }
 
+    override fun createTempCameraCaptureFile(): File {
+        return File(cameraCapturesDir, "capture_${UUID.randomUUID()}.jpg")
+    }
+
+    override fun finalizeCapturedRoomPhoto(tempFile: File): String? {
+        if (!tempFile.exists() || tempFile.length() <= 0L) return null
+        val target = File(roomPhotosDir, "room_${UUID.randomUUID()}.jpg")
+        val ok = WallPatternGenerator.saveUprightJpeg(tempFile, target)
+        runCatching { tempFile.delete() }
+        return if (ok) target.absolutePath else null
+    }
+
+    override fun importRoomPhoto(uri: Uri): String? {
+        return try {
+            val temp = createTempCameraCaptureFile()
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                temp.outputStream().use { output ->
+                    input.copyTo(output)
+                }
+            } ?: return null
+            finalizeCapturedRoomPhoto(temp)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     private fun writeWorkspace(workspace: StoredWorkspace) {
         val root = JSONObject().apply {
             put("activeRoomId", workspace.activeRoomId)
@@ -131,6 +167,7 @@ class LocalRoomStorageRepository(private val context: Context) : RoomStorageRepo
     private fun serializeRoom(room: RoomDesign): JSONObject = JSONObject().apply {
         put("id", room.id)
         put("name", room.name)
+        room.roomPhotoPath?.let { put("roomPhotoPath", it) }
         put("updatedAtMillis", room.updatedAtMillis)
         put("wall", JSONObject().apply {
             put("colorArgb", room.wall.colorArgb)
@@ -258,11 +295,15 @@ class LocalRoomStorageRepository(private val context: Context) : RoomStorageRepo
                 )
             }
         }
+        val roomPhotoPath = if (obj.has("roomPhotoPath") && !obj.isNull("roomPhotoPath")) {
+            obj.optString("roomPhotoPath").takeIf { it.isNotBlank() }
+        } else null
         return RoomDesign(
             id = id,
             name = name,
             wall = wall,
             furniture = furniture,
+            roomPhotoPath = roomPhotoPath,
             updatedAtMillis = obj.optLong("updatedAtMillis", System.currentTimeMillis())
         )
     }

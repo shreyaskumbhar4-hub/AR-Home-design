@@ -123,6 +123,7 @@ data class RoomDesign(
     val name: String,
     val wall: WallSurfaceConfig = WallSurfaceConfig(),
     val furniture: List<PlacedFurniture> = emptyList(),
+    val roomPhotoPath: String? = null,
     val updatedAtMillis: Long = System.currentTimeMillis()
 )
 

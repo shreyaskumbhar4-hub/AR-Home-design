@@ -1,6 +1,7 @@
 package com.example.arhomedecorator
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.net.Uri
 import androidx.test.core.app.ApplicationProvider
 import com.example.arhomedecorator.data.BuiltInCatalog
@@ -13,6 +14,7 @@ import com.example.arhomedecorator.model.RoomDesign
 import com.example.arhomedecorator.model.RoomToolMode
 import com.example.arhomedecorator.render.FurnitureMeshFactory
 import com.example.arhomedecorator.render.WallPatternGenerator
+import com.example.arhomedecorator.render.renderStudioRoomToBitmap
 import com.example.arhomedecorator.viewmodel.DecoratorViewModel
 import com.example.arhomedecorator.viewmodel.UndoHistoryManager
 import org.junit.Assert.assertEquals
@@ -24,6 +26,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.io.File
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
@@ -53,6 +56,12 @@ class DecoratorViewModelTest {
         }
 
         override fun importWallImage(uri: Uri): String? = null
+
+        override fun createTempCameraCaptureFile(): File = File.createTempFile("test_cam_", ".jpg")
+
+        override fun finalizeCapturedRoomPhoto(tempFile: File): String? = tempFile.absolutePath
+
+        override fun importRoomPhoto(uri: Uri): String? = null
     }
 
     @Test
@@ -194,5 +203,64 @@ class DecoratorViewModelTest {
         assertEquals(ArTrackingStatus.WALL_AND_FLOOR_DETECTED, vm.uiState.value.arStatus)
         assertEquals(0.65f, vm.uiState.value.ambientLightIntensity, 0.01f)
         assertNotNull(BuiltInCatalog.loadCachedOrDefaultCatalog(ApplicationProvider.getApplicationContext()))
+    }
+
+    @Test
+    fun `captured wall photo persists across reopen renders snapshot and allows returning to AR`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val repo1 = LocalRoomStorageRepository(context)
+        val vm1 = DecoratorViewModel(
+            storage = repo1,
+            initialArSupported = true,
+            initialHasCameraPermission = true
+        )
+
+        val tempFile = repo1.createTempCameraCaptureFile()
+        val rawBmp = Bitmap.createBitmap(160, 120, Bitmap.Config.ARGB_8888)
+        rawBmp.eraseColor(android.graphics.Color.LTGRAY)
+        tempFile.outputStream().use { out ->
+            rawBmp.compress(Bitmap.CompressFormat.JPEG, 90, out)
+        }
+        rawBmp.recycle()
+
+        vm1.finalizeCapturedRoomPhoto(tempFile)
+        val savedPhotoPath = vm1.uiState.value.activeRoom.roomPhotoPath
+        assertNotNull(savedPhotoPath)
+        assertTrue(File(savedPhotoPath!!).exists())
+        assertTrue(vm1.uiState.value.useStudioPreview)
+        assertEquals(ArTrackingStatus.STUDIO_PREVIEW, vm1.uiState.value.arStatus)
+
+        vm1.setWallColor(0xFF4A6B5DL)
+        vm1.placeFurniture(BuiltInCatalog.defaultFurniture.first())
+
+        // Reopen app: should automatically restore Wall Photo mode with saved picture & edits
+        val repo2 = LocalRoomStorageRepository(context)
+        val vm2 = DecoratorViewModel(
+            storage = repo2,
+            initialArSupported = true,
+            initialHasCameraPermission = true
+        )
+        assertEquals(savedPhotoPath, vm2.uiState.value.activeRoom.roomPhotoPath)
+        assertTrue(vm2.uiState.value.useStudioPreview)
+        assertEquals(0xFF4A6B5DL, vm2.uiState.value.activeRoom.wall.colorArgb)
+        assertEquals(1, vm2.uiState.value.activeRoom.furniture.size)
+
+        val snapshot = renderStudioRoomToBitmap(
+            room = vm2.uiState.value.activeRoom,
+            ambientLightIntensity = 0.85f,
+            showScaleCheck = true,
+            width = 360,
+            height = 640
+        )
+        assertEquals(360, snapshot.width)
+        assertEquals(640, snapshot.height)
+        snapshot.recycle()
+
+        // Clearing wall photo and switching back to Live AR works seamlessly
+        vm2.clearRoomPhoto()
+        assertNull(vm2.uiState.value.activeRoom.roomPhotoPath)
+        vm2.exitStudioPreview()
+        assertFalse(vm2.uiState.value.useStudioPreview)
+        assertEquals(ArTrackingStatus.SCANNING, vm2.uiState.value.arStatus)
     }
 }

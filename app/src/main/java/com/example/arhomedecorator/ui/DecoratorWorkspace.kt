@@ -27,8 +27,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Undo
+import androidx.compose.material.icons.outlined.AddAPhoto
 import androidx.compose.material.icons.outlined.CameraAlt
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Info
@@ -48,7 +50,6 @@ import androidx.compose.material.icons.rounded.ViewInAr
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -58,6 +59,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -91,6 +93,9 @@ fun DecoratorWorkspace(
     state: DecoratorUiState,
     arBackgroundContent: @Composable () -> Unit,
     onAllowCameraClick: () -> Unit,
+    onTakeWallPicClick: () -> Unit,
+    onPickRoomPhotoClick: () -> Unit,
+    onClearRoomPhoto: () -> Unit,
     onOpenStudioPreview: () -> Unit,
     onExitStudioPreview: () -> Unit,
     onSelectTool: (RoomToolMode) -> Unit,
@@ -168,69 +173,83 @@ fun DecoratorWorkspace(
                 onEndFurnitureTransform = onEndFurnitureTransform
             )
 
-            // Top HUD + Guidance
             Column(
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .fillMaxWidth()
-                    .windowInsetsPadding(WindowInsets.statusBars)
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                modifier = Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.SpaceBetween
             ) {
-                TopHudBar(
-                    roomName = state.activeRoom.name,
-                    isDemoMode = state.isDemoMode,
-                    canUndo = state.canUndo,
-                    undoCount = state.undoCount,
-                    showScaleCheck = state.showScaleCheck,
-                    onOpenRoomsSheet = onOpenRoomsSheet,
-                    onUndo = onUndo,
-                    onToggleScaleCheck = onToggleScaleCheck,
-                    onSnapshotClick = onSnapshotClick,
-                    onOpenInfo = onOpenPrivacyPolicy
-                )
+                // Top HUD + Guidance
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .windowInsetsPadding(WindowInsets.statusBars)
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    TopHudBar(
+                        roomName = state.activeRoom.name,
+                        isDemoMode = state.isDemoMode,
+                        canUndo = state.canUndo,
+                        undoCount = state.undoCount,
+                        showScaleCheck = state.showScaleCheck,
+                        onOpenRoomsSheet = onOpenRoomsSheet,
+                        onUndo = onUndo,
+                        onToggleScaleCheck = onToggleScaleCheck,
+                        onSnapshotClick = onSnapshotClick,
+                        onOpenInfo = onOpenPrivacyPolicy
+                    )
 
-                GuidanceStrip(
-                    state = state,
-                    onMarkFourCornersClick = { onSelectTool(RoomToolMode.MANUAL_WALL) },
-                    onClearManualCorners = onClearManualCorners,
-                    onExitStudioPreview = onExitStudioPreview,
-                    onDismissBanner = onDismissStatusBanner
-                )
-            }
+                    GuidanceStrip(
+                        state = state,
+                        onMarkFourCornersClick = { onSelectTool(RoomToolMode.MANUAL_WALL) },
+                        onClearManualCorners = onClearManualCorners,
+                        onTakeWallPicClick = onTakeWallPicClick,
+                        onPickRoomPhotoClick = onPickRoomPhotoClick,
+                        onClearRoomPhoto = onClearRoomPhoto,
+                        onOpenStudioPreview = onOpenStudioPreview,
+                        onExitStudioPreview = onExitStudioPreview,
+                        onDismissBanner = onDismissStatusBanner
+                    )
+                }
 
-            // Bottom Tool Tray + Navigation Dock
-            Column(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .windowInsetsPadding(WindowInsets.navigationBars)
-                    .padding(horizontal = 10.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                ToolControlTray(
-                    state = state,
-                    onWallColorSelected = onWallColorSelected,
-                    onWallOpacityChanged = onWallOpacityChanged,
-                    onPatternSelected = onPatternSelected,
-                    onImportWallPhotoClick = onImportWallPhotoClick,
-                    onEraserBrushChanged = onEraserBrushChanged,
-                    onClearManualCorners = onClearManualCorners,
-                    onSelectCategory = onSelectCategory,
-                    onPlaceFurniture = onPlaceFurniture,
-                    onBeginFurnitureTransform = onBeginFurnitureTransform,
-                    onSetFurnitureRotation = onSetFurnitureRotation,
-                    onSetFurnitureScale = onSetFurnitureScale,
-                    onEndFurnitureTransform = onEndFurnitureTransform,
-                    onRemoveSelectedFurniture = onRemoveSelectedFurniture,
-                    onDeselectFurniture = { onSelectFurniture(null) },
-                    onLightIntensityChanged = onLightIntensityChanged
-                )
+                // Bottom Tool Tray + Navigation Dock
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f, fill = false)
+                        .windowInsetsPadding(WindowInsets.navigationBars)
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.Bottom)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .verticalScroll(rememberScrollState())
+                    ) {
+                        ToolControlTray(
+                            state = state,
+                            onWallColorSelected = onWallColorSelected,
+                            onWallOpacityChanged = onWallOpacityChanged,
+                            onPatternSelected = onPatternSelected,
+                            onImportWallPhotoClick = onImportWallPhotoClick,
+                            onEraserBrushChanged = onEraserBrushChanged,
+                            onClearManualCorners = onClearManualCorners,
+                            onSelectCategory = onSelectCategory,
+                            onPlaceFurniture = onPlaceFurniture,
+                            onBeginFurnitureTransform = onBeginFurnitureTransform,
+                            onSetFurnitureRotation = onSetFurnitureRotation,
+                            onSetFurnitureScale = onSetFurnitureScale,
+                            onEndFurnitureTransform = onEndFurnitureTransform,
+                            onRemoveSelectedFurniture = onRemoveSelectedFurniture,
+                            onDeselectFurniture = { onSelectFurniture(null) },
+                            onLightIntensityChanged = onLightIntensityChanged
+                        )
+                    }
 
-                BottomToolDock(
-                    selectedTool = state.selectedTool,
-                    onSelectTool = onSelectTool
-                )
+                    BottomToolDock(
+                        selectedTool = state.selectedTool,
+                        onSelectTool = onSelectTool
+                    )
+                }
             }
         } else {
             Box(
@@ -245,6 +264,8 @@ fun DecoratorWorkspace(
                     isArSupported = state.isArSupported,
                     hasCameraPermission = state.hasCameraPermission,
                     onAllowCameraClick = onAllowCameraClick,
+                    onTakeWallPicClick = onTakeWallPicClick,
+                    onPickRoomPhotoClick = onPickRoomPhotoClick,
                     onOpenStudioPreview = onOpenStudioPreview,
                     onOpenPrivacyPolicy = onOpenPrivacyPolicy
                 )
@@ -401,6 +422,10 @@ private fun GuidanceStrip(
     state: DecoratorUiState,
     onMarkFourCornersClick: () -> Unit,
     onClearManualCorners: () -> Unit,
+    onTakeWallPicClick: () -> Unit,
+    onPickRoomPhotoClick: () -> Unit,
+    onClearRoomPhoto: () -> Unit,
+    onOpenStudioPreview: () -> Unit,
     onExitStudioPreview: () -> Unit,
     onDismissBanner: () -> Unit
 ) {
@@ -414,57 +439,124 @@ private fun GuidanceStrip(
             )
         }
 
-        if (state.useStudioPreview) {
-            StatusPill(
-                text = "Interactive Studio Preview • Light ${(state.ambientLightIntensity * 100).roundToInt()}%",
-                actionLabel = if (state.isArSupported && state.hasCameraPermission) "Live AR" else null,
-                onAction = onExitStudioPreview
+        // Quick mode & photo actions strip — right below TopHudBar so it's always reachable on compact screens
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            QuickModePill(
+                label = "Wall Pic",
+                contentDesc = stringResource(R.string.take_wall_pic),
+                icon = Icons.Outlined.AddAPhoto,
+                highlighted = !state.activeRoom.roomPhotoPath.isNullOrBlank(),
+                onClick = onTakeWallPicClick,
+                modifier = Modifier.testTag("workspace_take_pic_button")
             )
-        } else {
-            when (state.arStatus) {
-                ArTrackingStatus.SCANNING -> {
-                    StatusPill(
-                        text = stringResource(R.string.scan_guidance_prompt),
-                        actionLabel = "Mark 4 corners",
-                        onAction = onMarkFourCornersClick
-                    )
-                }
-                ArTrackingStatus.FLOOR_DETECTED -> {
-                    StatusPill(
-                        text = "Floor ready (${state.detectedFloorCount}). Scan a wall or mark 4 corners.",
-                        actionLabel = "4-Corner",
-                        onAction = onMarkFourCornersClick
-                    )
-                }
-                ArTrackingStatus.WALL_AND_FLOOR_DETECTED -> {
-                    StatusPill(
-                        text = "Wall (${state.detectedWallCount}) & floor (${state.detectedFloorCount}) tracked • Light ${(state.ambientLightIntensity * 100).roundToInt()}%"
-                    )
-                }
-                ArTrackingStatus.SCAN_FAILED -> {
-                    StatusPill(
-                        text = stringResource(R.string.scan_failed_prompt),
-                        actionLabel = "Mark 4 corners",
-                        onAction = onMarkFourCornersClick
-                    )
-                }
-                else -> Unit
+            QuickModePill(
+                label = "Gallery",
+                contentDesc = stringResource(R.string.pick_room_photo),
+                icon = Icons.Outlined.PhotoLibrary,
+                highlighted = false,
+                onClick = onPickRoomPhotoClick,
+                modifier = Modifier.testTag("workspace_pick_photo_button")
+            )
+            if (!state.activeRoom.roomPhotoPath.isNullOrBlank()) {
+                QuickModePill(
+                    label = "Clear",
+                    contentDesc = "Clear wall photo",
+                    icon = Icons.Rounded.Close,
+                    highlighted = false,
+                    onClick = onClearRoomPhoto,
+                    modifier = Modifier.testTag("clear_room_photo_button")
+                )
+            }
+            if (!state.useStudioPreview) {
+                QuickModePill(
+                    label = "Studio",
+                    contentDesc = "Switch to Studio Preview",
+                    icon = Icons.Rounded.ViewInAr,
+                    highlighted = false,
+                    onClick = onOpenStudioPreview,
+                    modifier = Modifier.testTag("switch_studio_button")
+                )
+            } else if (state.isArSupported && state.hasCameraPermission) {
+                QuickModePill(
+                    label = "Live AR",
+                    contentDesc = "Switch to Live AR",
+                    icon = Icons.Rounded.ViewInAr,
+                    highlighted = false,
+                    onClick = onExitStudioPreview,
+                    modifier = Modifier.testTag("switch_live_ar_button")
+                )
             }
         }
 
-        if (state.selectedTool == RoomToolMode.MANUAL_WALL) {
-            StatusPill(
-                text = "Tap 4 corners on the wall (${state.pendingManualCorners.size}/4)",
-                actionLabel = if (state.activeRoom.wall.manualCorners.isNotEmpty()) "Reset" else null,
-                onAction = onClearManualCorners
-            )
+        val modeMessage: Pair<String, Pair<String, () -> Unit>?>? = when {
+            state.statusBanner != null -> state.statusBanner to ("Dismiss" to onDismissBanner)
+            state.selectedTool == RoomToolMode.MANUAL_WALL -> (
+                "Tap 4 corners on the wall (${state.pendingManualCorners.size}/4)" to
+                    if (state.activeRoom.wall.manualCorners.isNotEmpty()) ("Reset" to onClearManualCorners) else null
+                )
+            state.useStudioPreview && !state.activeRoom.roomPhotoPath.isNullOrBlank() ->
+                stringResource(R.string.photo_mode_guidance) to ("4-Corner" to onMarkFourCornersClick)
+            state.useStudioPreview ->
+                "Studio Preview • Light ${(state.ambientLightIntensity * 100).roundToInt()}%" to ("4-Corner" to onMarkFourCornersClick)
+            state.arStatus == ArTrackingStatus.SCANNING ->
+                stringResource(R.string.scan_guidance_prompt) to ("4-Corner" to onMarkFourCornersClick)
+            state.arStatus == ArTrackingStatus.FLOOR_DETECTED ->
+                "Floor ready (${state.detectedFloorCount}). Scan wall or mark 4 corners." to ("4-Corner" to onMarkFourCornersClick)
+            state.arStatus == ArTrackingStatus.WALL_AND_FLOOR_DETECTED ->
+                "Wall (${state.detectedWallCount}) & floor (${state.detectedFloorCount}) • Light ${(state.ambientLightIntensity * 100).roundToInt()}%" to null
+            state.arStatus == ArTrackingStatus.SCAN_FAILED ->
+                stringResource(R.string.scan_failed_prompt) to ("4-Corner" to onMarkFourCornersClick)
+            else -> null
         }
 
-        state.statusBanner?.let { msg ->
+        modeMessage?.let { (text, action) ->
             StatusPill(
-                text = msg,
-                actionLabel = "Dismiss",
-                onAction = onDismissBanner
+                text = text,
+                actionLabel = action?.first,
+                onAction = action?.second
+            )
+        }
+    }
+}
+
+@Composable
+private fun QuickModePill(
+    label: String,
+    contentDesc: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    highlighted: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(14.dp),
+        color = if (highlighted) MaterialTheme.colorScheme.primary else HudTranslucent,
+        modifier = modifier
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDesc,
+                tint = Color(0xFFFAF7F2),
+                modifier = Modifier.size(16.dp)
+            )
+            Text(
+                text = label,
+                color = Color(0xFFFAF7F2),
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1
             )
         }
     }
@@ -494,6 +586,8 @@ private fun StatusPill(
                 text = text,
                 color = Color(0xFFFAF7F2),
                 style = MaterialTheme.typography.labelMedium,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
             if (actionLabel != null && onAction != null) {

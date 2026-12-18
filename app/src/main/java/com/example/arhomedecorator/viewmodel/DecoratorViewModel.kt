@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import java.io.File
 import java.util.UUID
 
 class DecoratorViewModel(
@@ -36,7 +37,10 @@ class DecoratorViewModel(
         it.id == initialWorkspace.activeRoomId
     } ?: initialWorkspace.rooms.first()
 
+    private val initialUseStudio = initialRoom.roomPhotoPath != null
+
     private val initialStatus = when {
+        initialUseStudio -> ArTrackingStatus.STUDIO_PREVIEW
         !initialArSupported -> ArTrackingStatus.UNSUPPORTED
         !initialHasCameraPermission -> ArTrackingStatus.CAMERA_PERMISSION_REQUIRED
         else -> ArTrackingStatus.SCANNING
@@ -46,7 +50,7 @@ class DecoratorViewModel(
         DecoratorUiState(
             hasCameraPermission = initialHasCameraPermission,
             isArSupported = initialArSupported,
-            useStudioPreview = false,
+            useStudioPreview = initialUseStudio,
             arStatus = initialStatus,
             activeRoom = initialRoom,
             savedRooms = initialWorkspace.rooms,
@@ -188,6 +192,63 @@ class DecoratorViewModel(
                     customImagePath = copiedPath,
                     patternId = null
                 )
+            )
+        }
+    }
+
+    fun finalizeCapturedRoomPhoto(tempFile: File) {
+        val savedPath = storage.finalizeCapturedRoomPhoto(tempFile)
+        if (savedPath == null) {
+            _uiState.update { it.copy(statusBanner = "Could not load captured wall photo.") }
+            return
+        }
+        setRoomPhotoPath(savedPath)
+    }
+
+    fun importRoomPhoto(uri: Uri) {
+        val savedPath = storage.importRoomPhoto(uri)
+        if (savedPath == null) {
+            _uiState.update { it.copy(statusBanner = "Could not open selected room photo.") }
+            return
+        }
+        setRoomPhotoPath(savedPath)
+    }
+
+    fun setRoomPhotoPath(path: String) {
+        _uiState.update { state ->
+            val updated = state.activeRoom.copy(
+                roomPhotoPath = path,
+                updatedAtMillis = System.currentTimeMillis()
+            )
+            if (!state.isDemoMode) {
+                storage.saveRoom(updated)
+            }
+            val updatedSaved = if (state.isDemoMode) state.savedRooms else upsertRoomList(state.savedRooms, updated)
+            state.copy(
+                useStudioPreview = true,
+                arStatus = ArTrackingStatus.STUDIO_PREVIEW,
+                activeRoom = updated,
+                savedRooms = updatedSaved,
+                statusBanner = "Wall photo ready! Tap 4-Corner to outline your wall, or paint & add furniture."
+            )
+        }
+    }
+
+    fun clearRoomPhoto() {
+        _uiState.update { state ->
+            if (state.activeRoom.roomPhotoPath == null) return@update state
+            val updated = state.activeRoom.copy(
+                roomPhotoPath = null,
+                updatedAtMillis = System.currentTimeMillis()
+            )
+            if (!state.isDemoMode) {
+                storage.saveRoom(updated)
+            }
+            val updatedSaved = if (state.isDemoMode) state.savedRooms else upsertRoomList(state.savedRooms, updated)
+            state.copy(
+                activeRoom = updated,
+                savedRooms = updatedSaved,
+                statusBanner = "Wall photo cleared — showing Studio room."
             )
         }
     }
@@ -428,8 +489,11 @@ class DecoratorViewModel(
                 val workspace = storage.loadWorkspace()
                 val restored = workspace.rooms.firstOrNull { it.id == workspace.activeRoomId }
                     ?: workspace.rooms.first()
+                val hasPhoto = restored.roomPhotoPath != null
                 state.copy(
                     isDemoMode = false,
+                    useStudioPreview = if (hasPhoto) true else state.useStudioPreview,
+                    arStatus = if (hasPhoto) ArTrackingStatus.STUDIO_PREVIEW else state.arStatus,
                     activeRoom = restored,
                     savedRooms = workspace.rooms,
                     selectedFurnitureId = null,
@@ -472,8 +536,11 @@ class DecoratorViewModel(
         undoManager.clear()
         storage.setActiveRoomId(target.id)
         _uiState.update {
+            val hasPhoto = target.roomPhotoPath != null
             it.copy(
                 isDemoMode = false,
+                useStudioPreview = if (hasPhoto) true else it.useStudioPreview,
+                arStatus = if (hasPhoto) ArTrackingStatus.STUDIO_PREVIEW else it.arStatus,
                 activeRoom = target,
                 selectedFurnitureId = null,
                 pendingManualCorners = emptyList(),

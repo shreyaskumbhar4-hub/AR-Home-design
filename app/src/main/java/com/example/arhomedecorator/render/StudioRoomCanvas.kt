@@ -34,6 +34,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.asImageBitmap
@@ -45,6 +46,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.arhomedecorator.model.FurnitureMeshKind
@@ -60,6 +62,13 @@ private val DefaultStudioWallQuad = listOf(
     NormalizedPoint(0.92f, 0.12f),
     NormalizedPoint(0.92f, 0.58f),
     NormalizedPoint(0.08f, 0.58f)
+)
+
+private val DefaultPhotoWallQuad = listOf(
+    NormalizedPoint(0.05f, 0.08f),
+    NormalizedPoint(0.95f, 0.08f),
+    NormalizedPoint(0.95f, 0.66f),
+    NormalizedPoint(0.05f, 0.66f)
 )
 
 @Composable
@@ -217,8 +226,26 @@ fun RoomInteractiveOverlay(
         val widthPx = with(density) { maxWidth.toPx() }
         val heightPx = with(density) { maxHeight.toPx() }
 
+        val roomPhotoBitmap = remember(room.roomPhotoPath, isStudioPreview) {
+            if (isStudioPreview && !room.roomPhotoPath.isNullOrBlank()) {
+                WallPatternGenerator.getRoomPhotoBitmap(room.roomPhotoPath)?.asImageBitmap()
+            } else {
+                null
+            }
+        }
+        val hasRoomPhoto = roomPhotoBitmap != null
+        val wallCorners = if (room.wall.manualCorners.size == 4) {
+            room.wall.manualCorners
+        } else if (hasRoomPhoto) {
+            DefaultPhotoWallQuad
+        } else {
+            DefaultStudioWallQuad
+        }
+
         val wallOverlayBitmap = remember(
             room.wall,
+            room.roomPhotoPath,
+            hasRoomPhoto,
             ambientLightIntensity,
             isStudioPreview,
             widthPx.toInt(),
@@ -226,14 +253,13 @@ fun RoomInteractiveOverlay(
         ) {
             if (!isStudioPreview) null
             else {
-                val corners = if (room.wall.manualCorners.size == 4) room.wall.manualCorners else DefaultStudioWallQuad
                 val bmpW = widthPx.toInt().coerceIn(240, 720)
                 val bmpH = heightPx.toInt().coerceIn(240, 1280)
                 WallPatternGenerator.renderWallOverlayBitmap(
                     wall = room.wall,
                     width = bmpW,
                     height = bmpH,
-                    wallCorners = corners,
+                    wallCorners = wallCorners,
                     lightIntensity = ambientLightIntensity
                 ).asImageBitmap()
             }
@@ -241,16 +267,20 @@ fun RoomInteractiveOverlay(
 
         Canvas(modifier = Modifier.fillMaxSize()) {
             if (isStudioPreview) {
-                drawStudioRoomBackdrop(ambientLightIntensity)
+                if (roomPhotoBitmap != null) {
+                    drawRoomPhotoCenterCrop(roomPhotoBitmap, ambientLightIntensity)
+                } else {
+                    drawStudioRoomBackdrop(ambientLightIntensity)
+                }
                 wallOverlayBitmap?.let { bmp ->
                     drawImage(
                         image = bmp,
-                        dstSize = androidx.compose.ui.unit.IntSize(size.width.toInt(), size.height.toInt())
+                        dstSize = IntSize(size.width.toInt(), size.height.toInt())
                     )
                 }
-                drawStudioRoomTrim(
-                    corners = if (room.wall.manualCorners.size == 4) room.wall.manualCorners else DefaultStudioWallQuad
-                )
+                if (roomPhotoBitmap == null) {
+                    drawStudioRoomTrim(corners = wallCorners)
+                }
                 room.furniture.forEach { item ->
                     drawStudioFurniture(
                         item = item,
@@ -278,8 +308,8 @@ fun RoomInteractiveOverlay(
             // Draw 4-corner manual wall outline pins & lines when editing or active
             if (selectedTool == RoomToolMode.MANUAL_WALL || pendingManualCorners.isNotEmpty()) {
                 drawPendingManualCorners(pendingManualCorners)
-            } else if (room.wall.manualCorners.size == 4 && selectedTool == RoomToolMode.ERASER) {
-                drawCompletedManualOutline(room.wall.manualCorners)
+            } else if ((room.wall.manualCorners.size == 4 || hasRoomPhoto) && selectedTool == RoomToolMode.ERASER) {
+                drawCompletedManualOutline(wallCorners)
             }
 
             // Draw live finger eraser brush ring
@@ -593,7 +623,51 @@ private fun shadeColor(color: Color, lightIntensity: Float): Color {
     )
 }
 
-/** Captures an offscreen snapshot Bitmap of the Studio Preview room for Snapshot & Share. */
+private fun DrawScope.drawRoomPhotoCenterCrop(
+    image: ImageBitmap,
+    lightIntensity: Float
+) {
+    val srcW = image.width.toFloat()
+    val srcH = image.height.toFloat()
+    val dstW = size.width
+    val dstH = size.height
+    if (srcW <= 0f || srcH <= 0f || dstW <= 0f || dstH <= 0f) return
+
+    val srcAspect = srcW / srcH
+    val dstAspect = dstW / dstH
+    val cropW: Int
+    val cropH: Int
+    val cropX: Int
+    val cropY: Int
+    if (srcAspect > dstAspect) {
+        cropH = image.height
+        cropW = (image.height * dstAspect).roundToInt().coerceIn(1, image.width)
+        cropX = ((image.width - cropW) / 2).coerceAtLeast(0)
+        cropY = 0
+    } else {
+        cropW = image.width
+        cropH = (image.width / dstAspect).roundToInt().coerceIn(1, image.height)
+        cropX = 0
+        cropY = ((image.height - cropH) / 2).coerceAtLeast(0)
+    }
+
+    drawImage(
+        image = image,
+        srcOffset = IntOffset(cropX, cropY),
+        srcSize = IntSize(cropW, cropH),
+        dstOffset = IntOffset.Zero,
+        dstSize = IntSize(dstW.roundToInt().coerceAtLeast(1), dstH.roundToInt().coerceAtLeast(1))
+    )
+
+    val light = lightIntensity.coerceIn(0.35f, 1.35f)
+    if (light < 0.96f) {
+        drawRect(color = Color.Black.copy(alpha = ((1f - light) * 0.45f).coerceIn(0f, 0.45f)))
+    } else if (light > 1.04f) {
+        drawRect(color = Color.White.copy(alpha = ((light - 1f) * 0.18f).coerceIn(0f, 0.18f)))
+    }
+}
+
+/** Captures an offscreen snapshot Bitmap of the Studio Preview or Wall Photo room for Snapshot & Share. */
 fun renderStudioRoomToBitmap(
     room: RoomDesign,
     ambientLightIntensity: Float,
@@ -605,35 +679,74 @@ fun renderStudioRoomToBitmap(
     val canvas = AndroidCanvas(bmp)
     val light = ambientLightIntensity.coerceIn(0.4f, 1.25f)
 
-    // Backdrop
-    val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = android.graphics.Color.rgb(
-            (224 * light).toInt().coerceIn(0, 255),
-            (218 * light).toInt().coerceIn(0, 255),
-            (207 * light).toInt().coerceIn(0, 255)
-        )
+    val roomPhoto = room.roomPhotoPath?.takeIf { it.isNotBlank() }?.let {
+        WallPatternGenerator.getRoomPhotoBitmap(it)
     }
-    canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), bgPaint)
+    if (roomPhoto != null && roomPhoto.width > 0 && roomPhoto.height > 0) {
+        val srcAspect = roomPhoto.width.toFloat() / roomPhoto.height.toFloat()
+        val dstAspect = width.toFloat() / height.toFloat()
+        val srcRect = if (srcAspect > dstAspect) {
+            val cw = (roomPhoto.height * dstAspect).roundToInt().coerceIn(1, roomPhoto.width)
+            val cx = ((roomPhoto.width - cw) / 2).coerceAtLeast(0)
+            android.graphics.Rect(cx, 0, cx + cw, roomPhoto.height)
+        } else {
+            val ch = (roomPhoto.width / dstAspect).roundToInt().coerceIn(1, roomPhoto.height)
+            val cy = ((roomPhoto.height - ch) / 2).coerceAtLeast(0)
+            android.graphics.Rect(0, cy, roomPhoto.width, cy + ch)
+        }
+        val dstRect = android.graphics.Rect(0, 0, width, height)
+        canvas.drawBitmap(
+            roomPhoto,
+            srcRect,
+            dstRect,
+            Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        )
+        if (light < 0.96f) {
+            val darkPaint = Paint().apply {
+                color = android.graphics.Color.argb(((1f - light) * 0.45f * 255).toInt().coerceIn(0, 120), 0, 0, 0)
+            }
+            canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), darkPaint)
+        } else if (light > 1.04f) {
+            val brightPaint = Paint().apply {
+                color = android.graphics.Color.argb(((light - 1f) * 0.18f * 255).toInt().coerceIn(0, 60), 255, 255, 255)
+            }
+            canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), brightPaint)
+        }
+    } else {
+        // Backdrop
+        val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.rgb(
+                (224 * light).toInt().coerceIn(0, 255),
+                (218 * light).toInt().coerceIn(0, 255),
+                (207 * light).toInt().coerceIn(0, 255)
+            )
+        }
+        canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), bgPaint)
 
-    // Floor
-    val floorPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = android.graphics.Color.rgb(
-            (176 * light).toInt().coerceIn(0, 255),
-            (145 * light).toInt().coerceIn(0, 255),
-            (112 * light).toInt().coerceIn(0, 255)
-        )
+        // Floor
+        val floorPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.rgb(
+                (176 * light).toInt().coerceIn(0, 255),
+                (145 * light).toInt().coerceIn(0, 255),
+                (112 * light).toInt().coerceIn(0, 255)
+            )
+        }
+        val floorPath = AndroidPath().apply {
+            moveTo(width * 0.08f, height * 0.58f)
+            lineTo(width * 0.92f, height * 0.58f)
+            lineTo(width.toFloat(), height.toFloat())
+            lineTo(0f, height.toFloat())
+            close()
+        }
+        canvas.drawPath(floorPath, floorPaint)
     }
-    val floorPath = AndroidPath().apply {
-        moveTo(width * 0.08f, height * 0.58f)
-        lineTo(width * 0.92f, height * 0.58f)
-        lineTo(width.toFloat(), height.toFloat())
-        lineTo(0f, height.toFloat())
-        close()
-    }
-    canvas.drawPath(floorPath, floorPaint)
 
     // Wall finish + eraser
-    val corners = if (room.wall.manualCorners.size == 4) room.wall.manualCorners else DefaultStudioWallQuad
+    val corners = when {
+        room.wall.manualCorners.size == 4 -> room.wall.manualCorners
+        roomPhoto != null -> DefaultPhotoWallQuad
+        else -> DefaultStudioWallQuad
+    }
     val wallBmp = WallPatternGenerator.renderWallOverlayBitmap(
         wall = room.wall,
         width = width,

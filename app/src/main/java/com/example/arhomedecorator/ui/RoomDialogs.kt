@@ -13,10 +13,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AddAPhoto
 import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.MeetingRoom
+import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CameraAlt
@@ -26,6 +28,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -56,6 +59,8 @@ fun ArEntryOnboardingCard(
     isArSupported: Boolean,
     hasCameraPermission: Boolean,
     onAllowCameraClick: () -> Unit,
+    onTakeWallPicClick: () -> Unit,
+    onPickRoomPhotoClick: () -> Unit,
     onOpenStudioPreview: () -> Unit,
     onOpenPrivacyPolicy: () -> Unit,
     modifier: Modifier = Modifier
@@ -76,7 +81,7 @@ fun ArEntryOnboardingCard(
             Column(
                 modifier = Modifier.padding(24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(14.dp)
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Surface(
                     shape = RoundedCornerShape(18.dp),
@@ -84,7 +89,7 @@ fun ArEntryOnboardingCard(
                     modifier = Modifier.size(64.dp)
                 ) {
                     Icon(
-                        imageVector = if (isArSupported) Icons.Rounded.CameraAlt else Icons.Rounded.ViewInAr,
+                        imageVector = if (isArSupported) Icons.Rounded.CameraAlt else Icons.Outlined.AddAPhoto,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.padding(16.dp)
@@ -124,21 +129,72 @@ fun ArEntryOnboardingCard(
                         Spacer(Modifier.width(8.dp))
                         Text(stringResource(R.string.allow_camera))
                     }
+                    FilledTonalButton(
+                        onClick = onTakeWallPicClick,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("take_wall_pic_button")
+                    ) {
+                        Icon(Icons.Outlined.AddAPhoto, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text(stringResource(R.string.take_wall_pic))
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = onPickRoomPhotoClick,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("pick_room_photo_button")
+                        ) {
+                            Icon(Icons.Outlined.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Pick Photo")
+                        }
+                        OutlinedButton(
+                            onClick = onOpenStudioPreview,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("open_studio_button")
+                        ) {
+                            Icon(Icons.Rounded.ViewInAr, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Studio")
+                        }
+                    }
+                } else {
+                    Button(
+                        onClick = onTakeWallPicClick,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp)
+                            .testTag("take_wall_pic_button")
+                    ) {
+                        Icon(Icons.Outlined.AddAPhoto, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text(stringResource(R.string.take_wall_pic))
+                    }
+                    OutlinedButton(
+                        onClick = onPickRoomPhotoClick,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("pick_room_photo_button")
+                    ) {
+                        Icon(Icons.Outlined.PhotoLibrary, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text(stringResource(R.string.pick_room_photo))
+                    }
                     OutlinedButton(
                         onClick = onOpenStudioPreview,
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(48.dp)
-                            .testTag("open_studio_button")
-                    ) {
-                        Text(stringResource(R.string.open_studio_preview))
-                    }
-                } else {
-                    Button(
-                        onClick = onOpenStudioPreview,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(50.dp)
                             .testTag("open_studio_button")
                     ) {
                         Icon(Icons.Rounded.ViewInAr, contentDescription = null)
@@ -309,8 +365,9 @@ fun RoomsManagerDialog(
                                 Spacer(Modifier.width(10.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(room.name, fontWeight = FontWeight.Medium)
+                                    val photoTag = if (!room.roomPhotoPath.isNullOrBlank()) "Wall Photo • " else ""
                                     Text(
-                                        "${room.furniture.size} furniture • Local auto-save",
+                                        "$photoTag${room.furniture.size} furniture • Local auto-save",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )

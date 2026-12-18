@@ -22,6 +22,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -34,6 +35,7 @@ import com.example.arhomedecorator.render.renderStudioRoomToBitmap
 import com.example.arhomedecorator.ui.DecoratorWorkspace
 import com.example.arhomedecorator.ui.theme.ARHomeDecoratorTheme
 import com.example.arhomedecorator.viewmodel.DecoratorViewModel
+import java.io.File
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -42,11 +44,13 @@ class MainActivity : ComponentActivity() {
         setContent {
             ARHomeDecoratorTheme {
                 val context = LocalContext.current
+                val storage = remember(context) {
+                    LocalRoomStorageRepository(context.applicationContext)
+                }
                 val viewModel: DecoratorViewModel = viewModel(
                     factory = viewModelFactory {
                         initializer {
                             val app = checkNotNull(this[APPLICATION_KEY])
-                            val storage = LocalRoomStorageRepository(app)
                             val catalog = BuiltInCatalog.loadCachedOrDefaultCatalog(app)
                             val arSupported = checkArCoreSupported(app)
                             val hasCam = ContextCompat.checkSelfPermission(
@@ -66,18 +70,65 @@ class MainActivity : ComponentActivity() {
 
                 val state by viewModel.uiState.collectAsStateWithLifecycle()
                 var activeGlView by remember { mutableStateOf<GLSurfaceView?>(null) }
+                var pendingCaptureFile by remember { mutableStateOf<File?>(null) }
+                var pendingTakePicAfterPermission by remember { mutableStateOf(false) }
+
+                val takeWallPictureLauncher = rememberLauncherForActivityResult(
+                    contract = ActivityResultContracts.TakePicture()
+                ) { success ->
+                    val captureFile = pendingCaptureFile
+                    pendingCaptureFile = null
+                    if (success && captureFile != null) {
+                        viewModel.finalizeCapturedRoomPhoto(captureFile)
+                    } else {
+                        captureFile?.delete()
+                    }
+                }
+
+                fun launchWallPhotoCamera() {
+                    val tempFile = storage.createTempCameraCaptureFile()
+                    pendingCaptureFile = tempFile
+                    val uri = FileProvider.getUriForFile(
+                        context,
+                        "${context.packageName}.fileprovider",
+                        tempFile
+                    )
+                    runCatching {
+                        takeWallPictureLauncher.launch(uri)
+                    }.onFailure {
+                        pendingCaptureFile = null
+                        tempFile.delete()
+                        viewModel.showStatusBanner("Camera app unavailable. Use Pick Photo to select a room image.")
+                    }
+                }
 
                 val cameraPermissionLauncher = rememberLauncherForActivityResult(
                     contract = ActivityResultContracts.RequestPermission()
                 ) { granted ->
                     viewModel.onCameraPermissionChanged(granted)
+                    if (pendingTakePicAfterPermission) {
+                        pendingTakePicAfterPermission = false
+                        if (granted) {
+                            launchWallPhotoCamera()
+                        } else {
+                            viewModel.showStatusBanner("Camera permission denied. You can pick a room photo from your gallery instead.")
+                        }
+                    }
                 }
 
-                val photoPickerLauncher = rememberLauncherForActivityResult(
+                val wallTexturePickerLauncher = rememberLauncherForActivityResult(
                     contract = ActivityResultContracts.PickVisualMedia()
                 ) { uri ->
                     if (uri != null) {
                         viewModel.importWallImage(uri)
+                    }
+                }
+
+                val roomPhotoPickerLauncher = rememberLauncherForActivityResult(
+                    contract = ActivityResultContracts.PickVisualMedia()
+                ) { uri ->
+                    if (uri != null) {
+                        viewModel.importRoomPhoto(uri)
                     }
                 }
 
@@ -118,8 +169,27 @@ class MainActivity : ComponentActivity() {
                         )
                     },
                     onAllowCameraClick = {
+                        pendingTakePicAfterPermission = false
                         cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
                     },
+                    onTakeWallPicClick = {
+                        val granted = ContextCompat.checkSelfPermission(
+                            context,
+                            Manifest.permission.CAMERA
+                        ) == PackageManager.PERMISSION_GRANTED
+                        if (granted) {
+                            launchWallPhotoCamera()
+                        } else {
+                            pendingTakePicAfterPermission = true
+                            cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                        }
+                    },
+                    onPickRoomPhotoClick = {
+                        roomPhotoPickerLauncher.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                        )
+                    },
+                    onClearRoomPhoto = viewModel::clearRoomPhoto,
                     onOpenStudioPreview = viewModel::enterStudioPreview,
                     onExitStudioPreview = viewModel::exitStudioPreview,
                     onSelectTool = viewModel::selectTool,
@@ -127,7 +197,7 @@ class MainActivity : ComponentActivity() {
                     onWallOpacityChanged = viewModel::setWallOpacity,
                     onPatternSelected = viewModel::selectWallPattern,
                     onImportWallPhotoClick = {
-                        photoPickerLauncher.launch(
+                        wallTexturePickerLauncher.launch(
                             PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                         )
                     },
